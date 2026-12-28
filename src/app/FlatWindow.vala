@@ -1,0 +1,27 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Justin Haygood
+ */
+
+/* One pane from top to bottom, header included. The class names are the ones the system's stylesheets know: a
+ * see-through theme makes the pane glass, and any other paints it solid. */
+namespace Lookout.FlatWindow {
+    public void fill (Gtk.Window window, Gtk.Stack stack) {
+        var header = new Gtk.HeaderBar () {
+            title_widget = new Gtk.StackSwitcher () { stack = stack }
+        };
+        header.add_css_class (Granite.STYLE_CLASS_FLAT);
+
+        var pane = new Gtk.Box (VERTICAL, 0);
+        pane.add_css_class ("background");
+        pane.add_css_class ("glass-pane");
+        pane.append (header);
+        stack.vexpand = true;
+        pane.append (stack);
+
+        window.add_css_class ("glass");
+        // An empty one, so that GTK does not add its own above the pane
+        window.titlebar = new Gtk.Grid () { visible = false };
+        window.child = pane;
+    }
+}

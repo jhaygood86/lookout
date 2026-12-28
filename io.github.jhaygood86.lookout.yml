@@ -1,0 +1,35 @@
+app-id: io.github.jhaygood86.lookout
+runtime: com.oculusdesktop.Platform
+runtime-version: '27.0'
+sdk: com.oculusdesktop.Sdk
+command: io.github.jhaygood86.lookout
+
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --device=dri
+  # The GitHub and Azure sign-ins you already have, only ever read
+  - --filesystem=~/.config/gh:ro
+  - --filesystem=~/.azure:ro
+  # gh keeps its token in your keyring
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=com.oculusdesktop.PanelIndicators
+  # Fedora's git, which the build adds under /app
+  - --env=GIT_EXEC_PATH=/app/libexec/git-core
+  - --env=GIT_TEMPLATE_DIR=/app/share/git-core/templates
+
+modules:
+  # Fedora's git-core goes in before this: oculus-desktop/flatpak-remote lists it
+  # (apps/rpm-bundles/io.github.jhaygood86.lookout.*) and its build adds it to the manifest.
+  - name: lookout
+    buildsystem: meson
+    run-tests: true
+    sources:
+      - type: dir
+        path: .
+        skip:
+          - .flatpak-builder
+          - _build
+          - _shots
+          - build-flatpak

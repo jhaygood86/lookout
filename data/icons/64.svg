@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+<defs>
+<linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cd9ef7"/><stop offset="1" stop-color="#7239b3"/></linearGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a56de2"/><stop offset="1" stop-color="#452981"/></linearGradient>
+<linearGradient id="lens" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d52bf"/><stop offset="1" stop-color="#64baff"/></linearGradient>
+<linearGradient id="hi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".2" stop-color="#fff" stop-opacity=".18"/><stop offset=".85" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity=".35"/></linearGradient>
+<radialGradient id="sh"><stop offset="0" stop-color="#000" stop-opacity=".35"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="32" cy="59" rx="31" ry="4" fill="url(#sh)"/>
+<g fill="url(#body)" stroke="#452981" stroke-opacity=".75">
+<rect x="15.5" y="11.5" width="13" height="9" rx="3"/>
+<rect x="35.5" y="11.5" width="13" height="9" rx="3"/>
+<path d="M16.5 17.5H30L31.5 46H4.5Z"/><path d="M47.5 17.5H34L32.5 46H59.5Z"/>
+<rect x="28.5" y="26.5" width="7" height="12" rx="1.500"/>
+<circle cx="32.0" cy="25" r="4.5"/>
+</g>
+<circle cx="17.5" cy="45.5" r="13.5" fill="url(#rim)" stroke="#452981"/>
+<circle cx="17.5" cy="45.5" r="12.5" fill="none" stroke="url(#hi)"/>
+<circle cx="17.5" cy="45.5" r="9" fill="url(#lens)" stroke="#002e99"/>
+<path d="M11.649999999999999 43.4525Q13.6975 39.65 17.5 39.3575" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="1.52" stroke-linecap="round"/>
+<circle cx="46.5" cy="45.5" r="13.5" fill="url(#rim)" stroke="#452981"/>
+<circle cx="46.5" cy="45.5" r="12.5" fill="none" stroke="url(#hi)"/>
+<circle cx="46.5" cy="45.5" r="9" fill="url(#lens)" stroke="#002e99"/>
+<path d="M40.65 43.4525Q42.6975 39.65 46.5 39.3575" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="1.52" stroke-linecap="round"/>
+</svg>

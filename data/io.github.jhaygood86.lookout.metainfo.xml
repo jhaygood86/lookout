@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.jhaygood86.lookout</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Lookout</name>
+  <summary>GitHub and Azure DevOps in your panel</summary>
+  <description>
+    <p>
+      Panel indicators that show what waits on you: review requests, failed and running builds, your pull requests,
+      issues and work items, and GitHub notifications. Follow the organizations, projects and repositories you care about.
+    </p>
+    <p>
+      Lookout uses the sign-ins of the GitHub and Azure command-line tools, which it downloads when first needed and
+      keeps up to date. For a repository you have checked out, it can ask your coding agent about what you see.
+    </p>
+    <p>Not affiliated with or endorsed by GitHub or Microsoft.</p>
+  </description>
+  <launchable type="desktop-id">io.github.jhaygood86.lookout.desktop</launchable>
+  <developer id="io.github.jhaygood86">
+    <name>Justin Haygood</name>
+  </developer>
+  <url type="homepage">https://github.com/jhaygood86/lookout</url>
+  <url type="bugtracker">https://github.com/jhaygood86/lookout/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-28">
+      <description>
+        <p>First release.</p>
+      </description>
+    </release>
+  </releases>
+</component>

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Lookout
+GenericName=GitHub and Azure DevOps in the panel
+Comment=Keep watch on pull requests, reviews and builds
+Keywords=github;azure;devops;pull request;review;actions;pipeline;notifications;
+Exec=io.github.jhaygood86.lookout
+Icon=io.github.jhaygood86.lookout
+Terminal=false
+Categories=GTK;Development;
+StartupNotify=true
