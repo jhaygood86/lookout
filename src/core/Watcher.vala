@@ -31,6 +31,8 @@ public abstract class Lookout.Watcher : Object {
     }
 
     protected abstract async Snapshot fetch ();
+    /* The service itself, for what is asked outside a refresh */
+    public abstract Host host { get; }
 
     public void start () {
         following.changed.connect (() => refresh.begin ());
@@ -158,6 +160,10 @@ public class Lookout.GitHubWatcher : Watcher {
     public Tool tool { get; construct; }
     private GitHub client;
 
+    public override Host host {
+        get { return client; }
+    }
+
     public GitHubWatcher (Tool tool, Store following, Store state) {
         Object (service: Service.GITHUB, tool: tool, following: following, state: state);
     }
@@ -194,6 +200,10 @@ public class Lookout.AzureWatcher : Watcher {
     public AzTool tool { get; construct; }
     public AzureLogin login { get; construct; }
     private AzureDevOps client;
+
+    public override Host host {
+        get { return client; }
+    }
 
     public AzureWatcher (AzTool tool, AzureLogin login, Soup.Session session, Store following, Store state) {
         Object (service: Service.AZURE, tool: tool, login: login, following: following, state: state);

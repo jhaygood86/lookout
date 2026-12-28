@@ -180,7 +180,7 @@ diff --git a/gone b/gone
         var copy = folder.file ("copy");
         var loop = new MainLoop ();
         var diff = "";
-        reviewer.prepare.begin (copy, pull, new Command (), pull.clone_url, (o, r) => {
+        reviewer.prepare.begin (copy, pull, new Command (), pull.clone_url, null, (o, r) => {
             try {
                 diff = reviewer.prepare.end (r);
             } catch (Error e) {
@@ -201,6 +201,24 @@ diff --git a/gone b/gone
         assert_false (FileUtils.test (folder.file ("pr.diff"), FileTest.EXISTS));
         // The repository it came from is as it was
         assert_cmpstr (snapshot_of (pull.clone_url), CompareOperator.EQ, before);
+
+        // A re-review is given what changed since, or the old changes where that commit cannot be had
+        foreach (unowned var old_head in new string[] { pull.target, "0000000000000000000000000000000000000000" }) {
+            var again = new MainLoop ();
+            reviewer.prepare.begin (copy, pull, new Command (), null, new Review () { id = "old", head = old_head },
+                                    (o, r) => {
+                try {
+                    reviewer.prepare.end (r);
+                } catch (Error e) {
+                    error ("%s", e.message);
+                }
+                again.quit ();
+            });
+            Test_.wait (again);
+            var since = old_head == pull.target;
+            assert_true (FileUtils.test (folder.file ("copy/.lookout/since.diff"), FileTest.EXISTS) == since);
+            assert_true (FileUtils.test (folder.file ("copy/.lookout/previous.diff"), FileTest.EXISTS) != since);
+        }
         folder.remove ();
     }
 
@@ -304,8 +322,25 @@ diff --git a/gone b/gone
         public async void authorize (Command git, string repo) throws Error {
         }
 
-        public async void post (Review review) throws Error {
+        public Choice chosen;
+        public Discussion[] said = {};
+        public string[] resolved = {};
+        public bool refuse_resolving = false;
+
+        public async void post (Review review, Choice choice) throws Error {
             posts++;
+            chosen = choice;
+        }
+
+        public async Discussion[] threads (string repo, int64 number) throws Error {
+            return said;
+        }
+
+        public async void resolve (string repo, int64 number, string thread) throws Error {
+            if (refuse_resolving) {
+                throw new IOError.PERMISSION_DENIED ("Not yours to resolve");
+            }
+            resolved += thread;
         }
     }
 
@@ -346,7 +381,7 @@ diff --git a/gone b/gone
         // New commits are said before anything is posted
         host.given.head = "0000000000000000000000000000000000000000";
         var waiting = new MainLoop ();
-        reviewer.post.begin (review, false, (o, r) => {
+        reviewer.post.begin (review, Choice.CHANGES, false, (o, r) => {
             try {
                 reviewer.post.end (r);
                 assert_not_reached ();
@@ -358,7 +393,7 @@ diff --git a/gone b/gone
         Test_.wait (waiting);
         assert_cmpint (host.posts, CompareOperator.EQ, 0);
         var anyway = new MainLoop ();
-        reviewer.post.begin (review, true, (o, r) => {
+        reviewer.post.begin (review, Choice.APPROVE, true, (o, r) => {
             try {
                 reviewer.post.end (r);
             } catch (Error e) {
@@ -369,6 +404,9 @@ diff --git a/gone b/gone
         Test_.wait (anyway);
         assert_cmpint (host.posts, CompareOperator.EQ, 1);
         assert_true (review.state == ReviewState.POSTED);
+        // Never an approval of what the agent did not see
+        assert_true (host.chosen == Choice.COMMENT);
+        assert_true (review.updated ());
 
         service.outcome = "denied";
         host.given = hostile_again (folder, host.given);
@@ -394,10 +432,10 @@ diff --git a/gone b/gone
         return review;
     }
 
-    private bool post (Host host, Review review) {
+    private bool post (Host host, Review review, Choice choice = Choice.COMMENT) {
         var loop = new MainLoop ();
         var posted = false;
-        host.post.begin (review, (o, r) => {
+        host.post.begin (review, choice, (o, r) => {
             try {
                 host.post.end (r);
                 posted = true;
@@ -476,6 +514,312 @@ diff --git a/gone b/gone
         folder.remove ();
     }
 
+    void reads_the_verdict_and_what_was_done () {
+        var review = new Review ();
+        foreach (var verdict in new Verdict[] { APPROVE, SUGGESTIONS, CHANGES }) {
+            ReviewText.read (review, """{"verdict": "%s", "summary": "S"}""".printf (verdict.to_key ()), "", DIFF);
+            assert_true (review.verdict == verdict);
+        }
+        foreach (unowned var odd in new string[] { """{"summary": "S"}""", """{"verdict": "LGTM"}""",
+                                                   """{"verdict": 7}""", "junk" }) {
+            review.verdict = APPROVE;
+            ReviewText.read (review, odd, "", DIFF);
+            assert_true (review.verdict == Verdict.NONE);
+        }
+
+        review.earlier.add (new Earlier () { id = 1, thread = "t1" });
+        review.earlier.add (new Earlier () { id = 2, thread = "t2" });
+        review.earlier.add (new Earlier () { id = 3, thread = "t3", resolved = true });
+        ReviewText.read (review, """{"requested": [{"id": 1, "done": true, "note": "Fixed"}, {"id": 3, "done": true},
+            {"id": 9, "done": true}]}""", "", DIFF);
+        assert_true (review.earlier[0].done && review.earlier[0].resolve);
+        assert_cmpstr (review.earlier[0].note, CompareOperator.EQ, "Fixed");
+        // One not mentioned is not done, and one resolved already needs no resolving
+        assert_false (review.earlier[1].done || review.earlier[1].resolve);
+        assert_true (review.earlier[2].done);
+        assert_false (review.earlier[2].resolve);
+    }
+
+    private string keys (Choice[] choices) {
+        string[] all = {};
+        foreach (var choice in choices) {
+            all += choice.to_key ();
+        }
+        return string.joinv (" ", all);
+    }
+
+    void offers_what_the_verdict_allows () {
+        var review = ready ();
+        assert_cmpstr (keys (choices_for (review)), CompareOperator.EQ, "comment");
+        review.verdict = APPROVE;
+        assert_cmpstr (keys (choices_for (review)), CompareOperator.EQ, "approve approve_with_suggestions comment");
+        review.verdict = SUGGESTIONS;
+        assert_cmpstr (keys (choices_for (review)), CompareOperator.EQ, "approve_with_suggestions approve comment");
+        review.verdict = CHANGES;
+        assert_cmpstr (keys (choices_for (review)), CompareOperator.EQ, "request_changes comment");
+        review.own = true;
+        assert_cmpstr (keys (choices_for (review)), CompareOperator.EQ, "comment");
+        // Azure DevOps lets one vote on one's own
+        review.service = AZURE;
+        assert_cmpstr (keys (choices_for (review)), CompareOperator.EQ, "request_changes comment");
+        // Half posted: only the same again
+        review.choice = "comment";
+        review.comments[0].posted = true;
+        assert_cmpstr (keys (choices_for (review)), CompareOperator.EQ, "comment");
+    }
+
+    void posts_each_choice_to_github () {
+        var folder = new Test_.Folder ();
+        var gh = folder.program ("gh", "cat > " + folder.file ("body")
+            + "\necho '{\"id\": 55, \"html_url\": \"https://github.com/octo/repo/pull/7#pullrequestreview-55\"}'\n");
+        var github = new GitHub (gh, new Store (folder.file ("f.json")), new Store (folder.file ("s.json")), folder.path);
+
+        var review = ready ();
+        review.repo = "octo/repo";
+        assert_true (post (github, review, APPROVE));
+        assert_cmpstr (folder.read ("body"), CompareOperator.EQ,
+                       """{"event":"APPROVE","commit_id":"abc","body":"Overall","comments":[]}""");
+        assert_false (review.comments[0].posted);
+        assert_cmpstr (review.review_id, CompareOperator.EQ, "55");
+        assert_cmpstr (review.page (), CompareOperator.EQ, "https://github.com/octo/repo/pull/7#pullrequestreview-55");
+
+        review = ready ();
+        review.repo = "octo/repo";
+        assert_true (post (github, review, SUGGESTIONS));
+        assert_true ("\"event\":\"APPROVE\"" in folder.read ("body"));
+        assert_true ("First" in folder.read ("body"));
+        assert_true (review.comments[0].posted);
+
+        review = ready ();
+        review.repo = "octo/repo";
+        review.summary = "";
+        assert_true (post (github, review, CHANGES));
+        assert_true ("\"event\":\"REQUEST_CHANGES\"" in folder.read ("body"));
+        assert_true ("See the comments." in folder.read ("body"));
+        folder.remove ();
+    }
+
+    private AzureDevOps fake_azure (Test_.Folder folder, Test_.Web web) {
+        web.on ("/tenants", """{"value":[{"tenantId":"t1","displayName":"One"}]}""");
+        web.on ("/_apis/profile/profiles/me", """{"id":"me"}""");
+        web.on ("/_apis/accounts", """{"value":[{"accountName":"org"}]}""");
+        web.on ("/org", "");
+        web.on ("/org/_apis/connectionData", """{"authenticatedUser":{"id":"me-1"}}""");
+        web.on ("/org/Proj/_apis/git/repositories/repo/pullRequests/7/threads", """{"id":31}""");
+        web.on ("/org/Proj/_apis/git/repositories/repo/pullRequests/7/reviewers/me-1", "{}");
+        return new AzureDevOps (new Login (folder.path), new Soup.Session (), new Store (folder.file ("f.json")),
+                                new Store (folder.file ("s.json"))) {
+            devops = web.url, profiles = web.url, management = web.url
+        };
+    }
+
+    void votes_on_azure_and_retries_the_vote_alone () {
+        var folder = new Test_.Folder ();
+        var web = new Test_.Web ();
+        var azure = fake_azure (folder, web);
+        var review = ready ();
+        review.service = AZURE;
+        review.repo = "org/Proj/repo";
+        review.url = "https://dev.azure.com/org/Proj/_git/repo/pullrequest/7";
+
+        // The summary and two comments get there, the vote does not
+        web.refuse_posts_from = 3;
+        assert_false (post (azure, review, CHANGES));
+        assert_false (review.voted);
+        web.refuse_posts_from = -1;
+        assert_true (post (azure, review, CHANGES));
+        assert_cmpuint (web.bodies.length, CompareOperator.EQ, 4);
+        assert_cmpstr (web.bodies[3], CompareOperator.EQ, """{"vote":-5}""");
+        assert_true (web.was_asked ("PUT /org/Proj/_apis/git/repositories/repo/pullRequests/7/reviewers/me-1"));
+        assert_cmpstr (review.comments[0].thread, CompareOperator.EQ, "31");
+        assert_cmpstr (review.page (), CompareOperator.EQ, review.url + "?discussionId=31");
+
+        int[] votes = { 10, 5 };
+        Choice[] chosen = { Choice.APPROVE, Choice.SUGGESTIONS };
+        for (var i = 0; i < 2; i++) {
+            var other = ready ();
+            other.service = AZURE;
+            other.repo = review.repo;
+            assert_true (post (azure, other, chosen[i]));
+            assert_cmpstr (web.bodies[web.bodies.length - 1], CompareOperator.EQ, "{\"vote\":%d}".printf (votes[i]));
+        }
+
+        var loop = new MainLoop ();
+        azure.resolve.begin (review.repo, 7, "31", (o, r) => {
+            try {
+                azure.resolve.end (r);
+            } catch (Error e) {
+                debug ("%s", e.message);
+            }
+            loop.quit ();
+        });
+        web.on ("/org/Proj/_apis/git/repositories/repo/pullRequests/7/threads/31", "{}");
+        Test_.wait (loop);
+        assert_true (web.was_asked ("PATCH /org/Proj/_apis/git/repositories/repo/pullRequests/7/threads/31"));
+        assert_cmpstr (web.bodies[web.bodies.length - 1], CompareOperator.EQ, """{"status":"fixed"}""");
+        folder.remove ();
+    }
+
+    void reads_and_resolves_github_threads () {
+        var folder = new Test_.Folder ();
+        var gh = folder.program ("gh", "echo \"$@\" >> " + folder.file ("log") + "\n"
+            + """cat <<'END'
+{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[
+{"id":"T1","isResolved":false,"path":"a.txt","comments":{"nodes":[
+  {"body":"First","viewerDidAuthor":true,"author":{"login":"me"},"pullRequestReview":{"databaseId":55}},
+  {"body":"Done in the next commit","author":{"login":"them"}}]}}]}}}}}
+END
+""");
+        var github = new GitHub (gh, new Store (folder.file ("f.json")), new Store (folder.file ("s.json")), folder.path);
+        Discussion[] found = {};
+        var loop = new MainLoop ();
+        github.threads.begin ("octo/repo", 7, (o, r) => {
+            try {
+                found = github.threads.end (r);
+            } catch (Error e) {
+                error ("%s", e.message);
+            }
+            loop.quit ();
+        });
+        Test_.wait (loop);
+        assert_cmpint (found.length, CompareOperator.EQ, 1);
+        assert_true (found[0].mine);
+        assert_cmpstr (found[0].review_id, CompareOperator.EQ, "55");
+        assert_cmpstr (found[0].replies, CompareOperator.EQ, "them: Done in the next commit");
+
+        // A review posted before its number was kept: its thread is known by its words
+        var before = ready ();
+        before.state = POSTED;
+        before.comments[0].posted = true;
+        var after = new Review () { previous = before.id };
+        Reviewer.carry_over (after, before, found);
+        assert_cmpuint (after.earlier.length, CompareOperator.EQ, 1);
+        assert_cmpstr (after.earlier[0].thread, CompareOperator.EQ, "T1");
+        assert_cmpstr (after.earlier_summary, CompareOperator.EQ, "Overall");
+
+        var again = new MainLoop ();
+        github.resolve.begin ("octo/repo", 7, "T1", (o, r) => {
+            try {
+                github.resolve.end (r);
+            } catch (Error e) {
+                error ("%s", e.message);
+            }
+            again.quit ();
+        });
+        Test_.wait (again);
+        assert_true ("resolveReviewThread" in folder.read ("log"));
+        assert_true ("id=T1" in folder.read ("log"));
+        folder.remove ();
+    }
+
+    void asks_for_a_re_review () {
+        var review = new Review () { previous = "p", title = "T", earlier_summary = "Was wrong" };
+        review.earlier.add (new Earlier () { id = 1, path = "a.txt", line = 3, body = "Check this", replies = "them: did" });
+        var check = ReviewText.prompt (review, "", true);
+        assert_true ("\"requested\"" in check);
+        assert_true ("id 1, on a.txt line 3:\nCheck this" in check);
+        assert_true ("Report new problems only where" in check);
+        // What others wrote is inside the fence
+        assert_cmpint (check.index_of ("them: did"), CompareOperator.GT, check.index_of ("-----"));
+        review.fresh = true;
+        assert_true ("Review all of it again" in ReviewText.prompt (review, "", true));
+        assert_false ("\"requested\"" in ReviewText.prompt (new Review (), "", true));
+    }
+
+    private void carry (Reviewer reviewer, Review review, bool resolving) {
+        var loop = new MainLoop ();
+        if (resolving) {
+            reviewer.resolve.begin (review, (o, r) => {
+                try {
+                    reviewer.resolve.end (r);
+                } catch (Error e) {
+                    assert_true (e is ReviewError.UNRESOLVED);
+                }
+                loop.quit ();
+            });
+        } else {
+            reviewer.post.begin (review, Choice.COMMENT, false, (o, r) => {
+                try {
+                    reviewer.post.end (r);
+                } catch (Error e) {
+                    assert_true (e is ReviewError.UNRESOLVED);
+                }
+                loop.quit ();
+            });
+        }
+        Test_.wait (loop);
+    }
+
+    void resolves_only_what_was_ticked_and_after_posting () {
+        var folder = new Test_.Folder ();
+        connect_service (folder);
+        var reviews = new Reviews (folder.file ("reviews.json"));
+        var reviewer = new Reviewer (reviews, fake_tasks (), "git", folder.file ("scratch"));
+        var host = new FakeHost () { given = new Pull () { head = "abc" }, refuse_resolving = true };
+        reviewer.set_host (GITHUB, host);
+        var before = new Review () {
+            id = "old", repo = "o/r", number = 7, state = ReviewState.POSTED, choice = "request_changes", head = "000"
+        };
+        var review = ready ();
+        review.id = "new";
+        review.repo = "o/r";
+        review.previous = "old";
+        review.earlier.add (new Earlier () { id = 1, thread = "T1", resolve = true });
+        review.earlier.add (new Earlier () { id = 2, thread = "T2" });
+        reviews.add (before);
+        reviews.add (review);
+
+        carry (reviewer, review, false);
+        assert_true (review.state == ReviewState.POSTED);
+        assert_true (before.ended);
+        assert_true (review.watched ());
+        assert_false (review.earlier[0].resolved);
+        host.refuse_resolving = false;
+        carry (reviewer, review, true);
+        assert_cmpint (host.resolved.length, CompareOperator.EQ, 1);
+        assert_cmpstr (host.resolved[0], CompareOperator.EQ, "T1");
+        assert_true (review.earlier[0].resolved);
+
+        var read = new Reviews (folder.file ("reviews.json")).find ("new");
+        assert_true (read.earlier[0].resolved);
+        assert_cmpstr (read.choice, CompareOperator.EQ, "comment");
+        assert_cmpstr (read.latest_head, CompareOperator.EQ, "abc");
+        folder.remove ();
+    }
+
+    void tells_of_new_commits_once () {
+        var folder = new Test_.Folder ();
+        var reviews = new Reviews (folder.file ("reviews.json"));
+        reviews.add (new Review () { id = "c", state = ReviewState.POSTED, choice = "comment", head = "one" });
+        reviews.add (new Review () { id = "a", state = ReviewState.POSTED, choice = "approve", head = "one" });
+        reviews.add (new Review () { id = "s", state = ReviewState.POSTED, choice = "approve_with_suggestions",
+                                     head = "one" });
+        var host = new FakeHost () { given = new Pull () { head = "one" } };
+        var follower = new Follower ();
+        string[] moved = {};
+        string[] ended = {};
+        follower.moved.connect ((review, head) => moved += review.id + ":" + head);
+        follower.ended.connect ((review) => ended += review.id);
+        VoidFunc look = () => {
+            var loop = new MainLoop ();
+            follower.check.begin (reviews, GITHUB, host, (o, r) => loop.quit ());
+            Test_.wait (loop);
+        };
+        look ();
+        assert_cmpint (moved.length, CompareOperator.EQ, 0);
+        host.given.head = "two";
+        look ();
+        look ();
+        assert_cmpstr (string.joinv (" ", moved), CompareOperator.EQ, "c:two");
+        host.given.open = false;
+        look ();
+        look ();
+        assert_cmpstr (string.joinv (" ", ended), CompareOperator.EQ, "c");
+        folder.remove ();
+    }
+
+    private delegate void VoidFunc ();
+
     int main (string[] args) {
         Test.init (ref args);
         Test.add_func ("/review/diff-lines", diff_lines);
@@ -487,6 +831,14 @@ diff --git a/gone b/gone
         Test.add_func ("/review/azure-post", posts_to_azure_and_sends_only_the_rest_again);
         Test.add_func ("/review/private-copy", prepares_a_private_copy);
         Test.add_func ("/review/start-to-posting", from_start_to_posting);
+        Test.add_func ("/review/verdict", reads_the_verdict_and_what_was_done);
+        Test.add_func ("/review/choices", offers_what_the_verdict_allows);
+        Test.add_func ("/review/github-choices", posts_each_choice_to_github);
+        Test.add_func ("/review/azure-vote", votes_on_azure_and_retries_the_vote_alone);
+        Test.add_func ("/review/github-threads", reads_and_resolves_github_threads);
+        Test.add_func ("/review/re-review-prompt", asks_for_a_re_review);
+        Test.add_func ("/review/resolve", resolves_only_what_was_ticked_and_after_posting);
+        Test.add_func ("/review/new-commits", tells_of_new_commits_once);
         return Test.run ();
     }
 }

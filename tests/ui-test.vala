@@ -78,6 +78,30 @@ namespace UiTest {
         assert_true (says (view, "Failed 6"));
     }
 
+    void popover_has_one_ai_button () {
+        var view = new PopoverView (GITHUB, (repo) => true);
+        var snapshot = new Snapshot (GITHUB) { status = Status.READY };
+        snapshot.add (Section.PULLS, new Item () {
+            id = "pull", title = "Port", repo = "a/mine", url = "https://github.com/a/mine/pull/3"
+        });
+        view.show_reviews (new GenericArray<Review> (), true);
+        view.show_snapshot (snapshot);
+
+        var both = buttons (view, "Ask Agent or Review with AI");
+        assert_cmpint (both.length, CompareOperator.EQ, 1);
+        var menu = (Gtk.Revealer) buttons (view, "Review with AI")[0].get_ancestor (typeof (Gtk.Revealer));
+        assert_false (menu.reveal_child);
+        ((Gtk.ToggleButton) both[0]).active = true;
+        assert_true (menu.reveal_child);
+
+        string[] heard = {};
+        view.ask_requested.connect ((item) => heard += "ask " + item.id);
+        view.review_requested.connect ((item) => heard += "review " + item.id);
+        buttons (view, "Ask Agent")[0].clicked ();
+        buttons (view, "Review with AI")[0].clicked ();
+        assert_cmpstr (string.joinv (",", heard), CompareOperator.EQ, "ask pull,review pull");
+    }
+
     void popover_says_why_it_is_empty () {
         var view = new PopoverView (AZURE, (repo) => false);
         view.show_snapshot (new Snapshot (AZURE) { status = Status.SIGNED_OUT, message = "Sign in" });
@@ -138,7 +162,7 @@ namespace UiTest {
 
         Instructions.Level? told = null;
         var kept = false;
-        sheet.start_requested.connect ((agent, level, save) => {
+        sheet.start_requested.connect ((agent, level, save, fresh) => {
             assert_cmpstr (agent, CompareOperator.EQ, "codex");
             told = level;
             kept = save;
@@ -167,6 +191,48 @@ namespace UiTest {
         assert_true (kept);
     }
 
+    void popover_offers_a_re_review_and_the_posted_page () {
+        var view = new PopoverView (Service.GITHUB, (repo) => false);
+        var reviews = new GenericArray<Review> ();
+        reviews.add (new Review () {
+            id = "1", title = "Changed since", state = ReviewState.POSTED, choice = "comment", head = "one", latest_head = "two"
+        });
+        reviews.add (new Review () {
+            id = "2", title = "Just approved", state = ReviewState.POSTED, choice = "approve",
+            posted_at = new DateTime.now_utc ().to_unix ()
+        });
+        reviews.add (new Review () { id = "3", title = "Long ago", state = ReviewState.POSTED, choice = "approve", posted_at = 1 });
+        view.show_reviews (reviews, true);
+        view.show_snapshot (new Snapshot (Service.GITHUB) { status = Status.READY });
+        assert_true (says (view, "Changed since"));
+        assert_true (says (view, "Just approved"));
+        assert_false (says (view, "Long ago"));
+        assert_cmpint (buttons (view, "Re-Review…").length, CompareOperator.EQ, 1);
+        var heard = "";
+        view.rereview_requested.connect ((review) => heard = review.title);
+        buttons (view, "Re-Review…")[0].clicked ();
+        assert_cmpstr (heard, CompareOperator.EQ, "Changed since");
+    }
+
+    void send_sheet_asks_which_kind_of_re_review () {
+        AgentTasks.Agent[] agents = { new AgentTasks.Agent () { id = "codex", name = "Codex", runs_tasks = true } };
+        var sheet = new SendSheet ("Re-Review", "octo/repo", agents, "", "", new Instructions.Level (), true);
+        bool[] heard = {};
+        sheet.start_requested.connect ((agent, level, save, fresh) => heard += fresh);
+        buttons (sheet, "Start Review")[0].clicked ();
+        var all = new GenericArray<Gtk.Widget> ();
+        each (sheet, all);
+        foreach (unowned var widget in all.data) {
+            var check = widget as Gtk.CheckButton;
+            if (check != null && check.label == "Fresh review") {
+                check.active = true;
+            }
+        }
+        buttons (sheet, "Start Review")[0].clicked ();
+        assert_false (heard[0]);
+        assert_true (heard[1]);
+    }
+
     public int main (string[] args) {
         if (!Gtk.init_check ()) {
             print ("1..0 # SKIP no display\n");
@@ -175,9 +241,12 @@ namespace UiTest {
         Granite.init ();
         GLib.Test.init (ref args);
         GLib.Test.add_func ("/popover/rows", popover_offers_what_a_row_allows);
+        GLib.Test.add_func ("/popover/one-ai-button", popover_has_one_ai_button);
         GLib.Test.add_func ("/popover/empty", popover_says_why_it_is_empty);
         GLib.Test.add_func ("/following/choices", following_list_reports_choices);
         GLib.Test.add_func ("/review/send-sheet", send_sheet_says_what_to_tell_and_whether_to_keep_it);
+        GLib.Test.add_func ("/popover/re-review", popover_offers_a_re_review_and_the_posted_page);
+        GLib.Test.add_func ("/review/re-review-sheet", send_sheet_asks_which_kind_of_re_review);
         return GLib.Test.run ();
     }
 }

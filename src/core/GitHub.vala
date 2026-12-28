@@ -426,10 +426,15 @@ public class Lookout.GitHub : Object, Lookout.Host {
         if (!valid_commit (head) || !valid_commit (target) || branch == "" || ":" in branch) {
             throw new IOError.INVALID_DATA (_("Unexpected answer"));
         }
+        if (login == "") {
+            login = Data.text (Data.object (yield api ({ "/user" }, null)), "login");
+        }
+        var state = Data.text (answer, "state");
         return new Pull () {
             head = head, target = target, head_ref = "refs/pull/%lld/head".printf (number),
             target_ref = "refs/heads/" + branch, description = Data.text (answer, "body"), title = Data.text (answer, "title"),
-            clone_url = "https://github.com/%s.git".printf (repo)
+            clone_url = "https://github.com/%s.git".printf (repo),
+            open = state != "closed", own = Data.text (Data.child (answer, "user"), "login") == login
         };
     }
 
@@ -442,15 +447,22 @@ public class Lookout.GitHub : Object, Lookout.Host {
     }
 
     /* One request, so that it is all posted or none of it */
-    public async void post (Review review) throws Error {
+    public async void post (Review review, Choice choice) throws Error {
+        var summary = review.summary;
+        // GitHub wants words with a request for changes
+        if (choice == CHANGES && summary.strip () == "") {
+            summary = _("See the comments.");
+        }
         var builder = new Json.Builder ();
         builder.begin_object ();
-        builder.set_member_name ("event").add_string_value ("COMMENT");
+        builder.set_member_name ("event").add_string_value (
+            choice == CHANGES ? "REQUEST_CHANGES" : choice == COMMENT ? "COMMENT" : "APPROVE"
+        );
         builder.set_member_name ("commit_id").add_string_value (review.head);
-        builder.set_member_name ("body").add_string_value (review.summary);
+        builder.set_member_name ("body").add_string_value (summary);
         builder.set_member_name ("comments").begin_array ();
         foreach (unowned var comment in review.comments.data) {
-            if (!comment.include || comment.body.strip () == "") {
+            if (!choice.with_comments () || !comment.include || comment.body.strip () == "") {
                 continue;
             }
             builder.begin_object ();
@@ -462,14 +474,81 @@ public class Lookout.GitHub : Object, Lookout.Host {
         }
         builder.end_array ().end_object ();
         var generator = new Json.Generator () { root = builder.get_root () };
-        yield command.run (
+        var answer = yield command.run (
             { program, "api", "--method", "POST", "/repos/%s/pulls/%lld/reviews".printf (review.repo, review.number),
               "--input", "-" }, generator.to_data (null)
         );
         review.summary_posted = true;
         foreach (unowned var comment in review.comments.data) {
-            comment.posted = comment.include;
+            comment.posted = choice.with_comments () && comment.include && comment.body.strip () != "";
         }
+        // It is posted whatever this says, so an odd answer only costs the link
+        try {
+            var posted = Data.object (Data.parse (answer));
+            var page = Data.text (posted, "html_url");
+            if (page.has_prefix ("https://github.com/")) {
+                review.posted_url = page;
+            }
+            var id = Data.number (posted, "id");
+            review.review_id = id > 0 ? id.to_string () : "";
+        } catch (Error e) {
+            debug ("%s", e.message);
+        }
+    }
+
+    public async Discussion[] threads (string repo, int64 number) throws Error {
+        if (!valid_repo (repo) || number <= 0) {
+            throw new IOError.INVALID_ARGUMENT ("Not a pull request");
+        }
+        var parts = repo.split ("/");
+        var query = "query($owner:String!,$name:String!,$number:Int!,$after:String){"
+            + "repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$after){"
+            + "pageInfo{hasNextPage endCursor} nodes{id isResolved path comments(first:30){nodes{"
+            + "body viewerDidAuthor author{login} pullRequestReview{databaseId}}}}}}}}";
+        Discussion[] result = {};
+        var after = "";
+        for (var page = 0; page < 5; page++) {
+            string[] arguments = {
+                "graphql", "-f", "query=" + query, "-f", "owner=" + parts[0], "-f", "name=" + parts[1],
+                "-F", "number=%lld".printf (number)
+            };
+            if (after != "") {
+                arguments += "-f";
+                arguments += "after=" + after;
+            }
+            var answer = yield api (arguments, null);
+            var list = Data.child (Data.object (answer), "data.repository.pullRequest.reviewThreads");
+            foreach (unowned var node in Data.objects (Data.array (list, "nodes"))) {
+                var comments = Data.objects (Data.array (Data.child (node, "comments"), "nodes"));
+                if (comments.length == 0) {
+                    continue;
+                }
+                var id = Data.number (Data.child (comments[0], "pullRequestReview"), "databaseId");
+                var replies = new StringBuilder ();
+                for (var i = 1; i < comments.length; i++) {
+                    replies.append_printf ("%s: %s\n", Data.clean (Data.text (Data.child (comments[i], "author"), "login"), 60),
+                                           Data.text (comments[i], "body"));
+                }
+                result += new Discussion () {
+                    id = Data.text (node, "id"), path = Data.text (node, "path"), body = Data.text (comments[0], "body"),
+                    review_id = id > 0 ? id.to_string () : "", mine = Data.flag (comments[0], "viewerDidAuthor"),
+                    resolved = Data.flag (node, "isResolved"), replies = replies.str.strip ()
+                };
+            }
+            var info = Data.child (list, "pageInfo");
+            if (!Data.flag (info, "hasNextPage")) {
+                break;
+            }
+            after = Data.text (info, "endCursor");
+        }
+        return result;
+    }
+
+    public async void resolve (string repo, int64 number, string thread) throws Error {
+        yield command.run ({
+            program, "api", "graphql", "-f",
+            "query=mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}", "-f", "id=" + thread
+        });
     }
 
     /* What the Following window offers: the person, their organizations and recently pushed repositories */

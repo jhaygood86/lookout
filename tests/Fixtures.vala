@@ -66,7 +66,7 @@ namespace Test_ {
         private HashTable<string, Answer> answers = new HashTable<string, Answer> (str_hash, str_equal);
         public GenericArray<string> asked = new GenericArray<string> ();
         public GenericArray<string> tokens = new GenericArray<string> ();
-        /* What was sent with each POST */
+        /* What was sent with each POST, PUT and PATCH */
         public GenericArray<string> bodies = new GenericArray<string> ();
         /* Refuses POSTs from this one on, counting from nought; negative to take them all */
         public int refuse_posts_from = -1;
@@ -83,7 +83,7 @@ namespace Test_ {
                 if (authorization != null) {
                     tokens.add (authorization);
                 }
-                if (message.get_method () == "POST") {
+                if (message.get_method () == "POST" || message.get_method () == "PUT" || message.get_method () == "PATCH") {
                     var sent = new StringBuilder ();
                     var body = message.get_request_body ().flatten ();
                     sent.append_len ((string) body.get_data (), (ssize_t) body.get_size ());

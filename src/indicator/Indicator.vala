@@ -12,6 +12,7 @@ public class Lookout.Indicator : Wingpanel.Indicator {
     private Gtk.Box dot;
     private PopoverView? view = null;
     private Reviews reviews = new Reviews (Paths.reviews ());
+    private Follower follower = new Follower ();
     private bool can_review = false;
 
     private Xdp.Portal portal = new Xdp.Portal ();
@@ -33,7 +34,15 @@ public class Lookout.Indicator : Wingpanel.Indicator {
 
         watcher.following.watch ();
         watcher.following.changed.connect (() => show_or_hide ());
-        watcher.updated.connect ((snapshot) => draw (snapshot));
+        watcher.updated.connect ((snapshot) => {
+            draw (snapshot);
+            if (snapshot.status == READY && visible && can_review) {
+                follower.check.begin (reviews, watcher.service, watcher.host);
+            }
+        });
+        // The app alone writes the reviews, and tells the person
+        follower.moved.connect ((review, head) => Actions.run ({ Paths.ID, "--updated=%s:%s".printf (review.id, head) }));
+        follower.ended.connect ((review) => Actions.run ({ Paths.ID, "--ended=" + review.id }));
         watcher.news.connect ((item) => notify_of (item));
         portal.notification_action_invoked.connect ((id, action) => {
             var url = links[id];
@@ -126,6 +135,14 @@ public class Lookout.Indicator : Wingpanel.Indicator {
                 Actions.run ({ Paths.ID, "--reviews=" + review.id });
             });
             view.review_stopped.connect ((review) => Actions.run ({ Paths.ID, "--stop-review=" + review.id }));
+            view.review_browsed.connect ((review) => {
+                close ();
+                Actions.open (review.page ());
+            });
+            view.rereview_requested.connect ((review) => {
+                close ();
+                Actions.run ({ Paths.ID, "--rereview=" + review.id });
+            });
             view.show_reviews (reviews.all, can_review);
             view.show_snapshot (watcher.snapshot);
         }
@@ -183,7 +200,7 @@ public class Lookout.Indicator : Wingpanel.Indicator {
 
     private void notify_of (Item item) {
         if (visible) {
-            send (item.id, "%s · %s".printf (watcher.service.title (), item.title), item.subtitle, item.url);
+            send (notice_id (item.url, item.id), "%s · %s".printf (watcher.service.title (), item.title), item.subtitle, item.url);
         }
     }
 

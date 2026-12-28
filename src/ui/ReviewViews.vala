@@ -13,14 +13,21 @@ namespace Lookout.ReviewViews {
                     return _("Waiting for your permission");
                 }
                 return review.message == "queued" ? _("Waiting for its turn") : _("Reviewing…");
-            case READY: return _("Ready for you");
-            case POSTED: return _("Posted");
+            case READY: return review.verdict == Verdict.NONE ? _("Ready for you") : review.verdict.title ();
+            case POSTED:
+                if (review.updated ()) {
+                    return _("Updated since your review");
+                }
+                return review.choice == "" ? _("Posted") : Choice.from_key (review.choice).done ();
             default: return _("Failed");
         }
     }
 
-    public string state_icon (ReviewState state) {
-        switch (state) {
+    public string state_icon (Review review) {
+        if (review.updated ()) {
+            return "view-refresh-symbolic";
+        }
+        switch (review.state) {
             case PREPARING:
             case RUNNING: return "content-loading-symbolic";
             case READY: return "document-edit-symbolic";
@@ -118,19 +125,27 @@ public class Lookout.InstructionsFields : Gtk.Box {
 /* Before a review is started: who does it, what they will be told, and whether to remember that. */
 public class Lookout.SendSheet : Gtk.Box {
     /* @save asks for @level to be remembered for the repository, not only used this once */
-    public signal void start_requested (string agent, Instructions.Level level, bool save);
+    public signal void start_requested (string agent, Instructions.Level level, bool save, bool fresh);
     public signal void cancelled ();
 
     private Gtk.DropDown agent_drop;
     private AgentTasks.Agent[] agents = {};
 
     public SendSheet (string what, string repo, AgentTasks.Agent[] available, string preferred, string above,
-                      Instructions.Level level) {
+                      Instructions.Level level, bool again = false) {
         Object (orientation: Gtk.Orientation.VERTICAL);
         var box = ReviewViews.page ();
         box.append (new Granite.HeaderLabel (what) { secondary_text = _(
             "The agent works on a private copy in a sandbox. It may build and test the code, with internet access."
         ) });
+
+        var fresh = new Gtk.CheckButton.with_label (_("Fresh review"));
+        if (again) {
+            var check = new Gtk.CheckButton.with_label (_("Check what you asked for")) { active = true };
+            fresh.group = check;
+            box.append (choice_of (check, _("Was it done, without new problems?")));
+            box.append (choice_of (fresh, _("Review it all again, and check that too")));
+        }
 
         string[] names = {};
         uint selected = 0;
@@ -171,7 +186,7 @@ public class Lookout.SendSheet : Gtk.Box {
         start.clicked.connect (() => start_requested (
             agents[agent_drop.selected].id,
             new Instructions.Level () { text = fields.text, replace = fields.replace, agent = level.agent },
-            save.active
+            save.active, fresh.active
         ));
         if (agents.length == 0) {
             box.append (ReviewViews.small (_("No installed agent can review. Claude Code, Codex and Antigravity can.")));
@@ -182,6 +197,15 @@ public class Lookout.SendSheet : Gtk.Box {
         box.append (buttons);
         append (box);
     }
+
+    private static Gtk.Widget choice_of (Gtk.CheckButton button, string meaning) {
+        var box = new Gtk.Box (VERTICAL, 0);
+        box.append (button);
+        var said = ReviewViews.small (meaning);
+        said.margin_start = 24;
+        box.append (said);
+        return box;
+    }
 }
 
 /* Every review, newest first. */
@@ -189,6 +213,8 @@ public class Lookout.ReviewList : Gtk.Box {
     public signal void open_requested (Review review);
     public signal void stop_requested (Review review);
     public signal void discard_requested (Review review);
+    public signal void browse_requested (Review review);
+    public signal void rereview_requested (Review review);
 
     private Gtk.Box body = ReviewViews.page ();
 
@@ -209,16 +235,16 @@ public class Lookout.ReviewList : Gtk.Box {
         var list = new Gtk.ListBox () { selection_mode = NONE };
         list.add_css_class (Granite.CssClass.CARD);
         foreach (unowned var review in reviews.data) {
-            list.append (row (review));
+            list.append (row (review, review.updated () && !followed_up (reviews, review)));
         }
         body.append (list);
     }
 
-    private Gtk.Widget row (Review review) {
+    private Gtk.Widget row (Review review, bool again) {
         var box = new Gtk.Box (HORIZONTAL, 9) {
             margin_start = 9, margin_end = 9, margin_top = 6, margin_bottom = 6
         };
-        box.append (new Gtk.Image.from_icon_name (ReviewViews.state_icon (review.state)));
+        box.append (new Gtk.Image.from_icon_name (ReviewViews.state_icon (review)));
         var words = new Gtk.Box (VERTICAL, 0) { hexpand = true, valign = CENTER };
         words.append (new Gtk.Label (review.title != "" ? review.title : review.url) { xalign = 0, ellipsize = END });
         var said = "%s #%lld · %s".printf (review.repo, review.number, ReviewViews.state_text (review));
@@ -228,11 +254,19 @@ public class Lookout.ReviewList : Gtk.Box {
         words.append (ReviewViews.small (said));
         box.append (words);
 
-        if (review.state == READY || review.state == POSTED) {
-            var open = new Gtk.Button.with_label (review.state == READY ? _("Edit and Post…") : _("View…"));
-            open.valign = CENTER;
+        if (review.state == READY) {
+            var open = new Gtk.Button.with_label (_("Edit and Post…")) { valign = CENTER };
             open.clicked.connect (() => open_requested (review));
             box.append (open);
+        } else if (review.state == POSTED) {
+            var see = new Gtk.Button.with_label (_("View on %s").printf (review.service.title ())) { valign = CENTER };
+            see.clicked.connect (() => browse_requested (review));
+            box.append (see);
+            if (again) {
+                var redo = new Gtk.Button.with_label (_("Re-Review…")) { valign = CENTER };
+                redo.clicked.connect (() => rereview_requested (review));
+                box.append (redo);
+            }
         }
         var last = new Gtk.Button.from_icon_name (review.state.working () ? "process-stop-symbolic" : "edit-delete-symbolic") {
             tooltip_text = review.state.working () ? _("Stop") : _("Discard"),

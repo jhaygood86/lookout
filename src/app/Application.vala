@@ -21,6 +21,7 @@ public class Lookout.Application : Gtk.Application {
     private AzureDevOps azure;
     private bool holding = false;
     private bool resumed = false;
+    private Xdp.Portal portal = new Xdp.Portal ();
 
     public Application () {
         Object (application_id: Paths.ID, flags: ApplicationFlags.HANDLES_COMMAND_LINE);
@@ -32,6 +33,9 @@ public class Lookout.Application : Gtk.Application {
         add_main_option ("review", 0, NONE, STRING, _("Review a pull request with an agent"), "URL");
         add_main_option ("reviews", 0, NONE, STRING, _("Show a review"), "ID");
         add_main_option ("stop-review", 0, NONE, STRING, _("Stop a review"), "ID");
+        add_main_option ("rereview", 0, NONE, STRING, _("Review a pull request again"), "ID");
+        add_main_option ("updated", 0, NONE, STRING, _("A reviewed pull request has new commits"), "ID:COMMIT");
+        add_main_option ("ended", 0, NONE, STRING, _("A reviewed pull request was merged or closed"), "ID");
     }
 
     protected override void startup () {
@@ -54,6 +58,9 @@ public class Lookout.Application : Gtk.Application {
         var show = new SimpleAction ("show-review", VariantType.STRING);
         show.activate.connect ((target) => open_review.begin (target.get_string ()));
         add_action (show);
+        var again = new SimpleAction ("rereview", VariantType.STRING);
+        again.activate.connect ((target) => rereview.begin (target.get_string ()));
+        add_action (again);
         reviews.changed.connect (() => {
             if (review_list != null) {
                 review_list.show_reviews (reviews.all);
@@ -108,15 +115,71 @@ public class Lookout.Application : Gtk.Application {
     }
 
     private void notify_finished (Review review) {
-        var notification = new Notification (
-            review.state == READY ? _("The review is ready") : _("The review did not finish")
-        );
-        notification.set_body (
-            review.state == READY ? "%s #%lld · %s".printf (review.repo, review.number, review.title) : review.message
-        );
-        notification.set_default_action_and_target_value ("app.show-review", new Variant.string (review.id));
-        send_notification (review.id, notification);
+        var what = "%s #%lld · %s".printf (review.repo, review.number, review.title);
+        var title = _("The review did not finish");
+        if (review.state == READY) {
+            title = review.verdict == Verdict.NONE
+                ? _("The review is ready") : _("Review ready: %s").printf (review.verdict.title ());
+        }
+        notify_about (review, title, review.state == READY ? what : "%s · %s".printf (what, review.message), "show-review");
         keep_running ();
+    }
+
+    /* Stays on screen until answered, and takes the place of what was said of this pull request before. The app may
+     * have nothing else to do, so it is held until the portal has the notification. */
+    private void notify_about (Review review, string title, string body, string action) {
+        var notification = new VariantBuilder (VariantType.VARDICT);
+        notification.add ("{sv}", "title", new Variant.string (title));
+        notification.add ("{sv}", "body", new Variant.string (body));
+        notification.add ("{sv}", "priority", new Variant.string ("urgent"));
+        notification.add ("{sv}", "default-action", new Variant.string ("app." + action));
+        notification.add ("{sv}", "default-action-target", new Variant.string (review.id));
+        hold ();
+        portal.add_notification.begin (
+            notice_id (review.url, review.id), notification.end (), NONE, null, (object, result) => {
+                try {
+                    portal.add_notification.end (result);
+                } catch (Error e) {
+                    warning ("Could not notify: %s", e.message);
+                }
+                release ();
+            }
+        );
+    }
+
+    /* The panel found new commits on a pull request reviewed before */
+    private void noticed (string what) {
+        var parts = what.split (":");
+        var review = parts.length == 2 ? reviews.find (parts[0]) : null;
+        if (review == null || !review.watched () || review.latest_head == parts[1]) {
+            return;
+        }
+        review.latest_head = parts[1];
+        reviews.save ();
+        if (review.updated ()) {
+            notify_about (review, _("Updated since your review"),
+                          "%s #%lld · %s".printf (review.repo, review.number, review.title), "rereview");
+        }
+    }
+
+    private void ended (string id) {
+        var review = reviews.find (id);
+        if (review != null && review.watched ()) {
+            review.ended = true;
+            reviews.save ();
+        }
+    }
+
+    private async void rereview (string id) {
+        hold ();
+        var active = yield reviewing ();
+        var before = reviews.find (id);
+        if (active == null || before == null || !before.watched () || followed_up (reviews.all, before)) {
+            show_window ("reviews");
+        } else {
+            show_send_sheet (active, before.service, before.repo, before.number, before.url, before);
+        }
+        release ();
     }
 
     private void show_message (string title, string text) {
@@ -143,16 +206,18 @@ public class Lookout.Application : Gtk.Application {
         release ();
     }
 
-    private void show_send_sheet (Reviewer active, Service service, string repo, int64 number, string url) {
+    private void show_send_sheet (Reviewer active, Service service, string repo, int64 number, string url,
+                                  Review? before = null) {
         string above, inherited_agent, everything, preferred;
         following.reload ();
         Instructions.inherited (following, service, repo, out above, out inherited_agent);
         Instructions.effective (following, service, repo, out everything, out preferred);
         var window = new Gtk.Window () { title = "Lookout", default_width = 460 };
-        var sheet = new SendSheet (_("Review %s #%lld with AI").printf (repo, number), repo, agents, preferred, above,
-                                   following.instructions (service, repo));
+        var what = before == null ? _("Review %s #%lld with AI") : _("Re-Review %s #%lld");
+        var sheet = new SendSheet (what.printf (repo, number), repo, agents, preferred, above,
+                                   following.instructions (service, repo), before != null);
         sheet.cancelled.connect (() => window.destroy ());
-        sheet.start_requested.connect ((agent, level, save) => {
+        sheet.start_requested.connect ((agent, level, save, fresh) => {
             if (save) {
                 following.reload ();
                 following.set_instructions (service, repo, level);
@@ -160,7 +225,8 @@ public class Lookout.Application : Gtk.Application {
             window.destroy ();
             start_review.begin (active, new Review () {
                 service = service, repo = repo, number = number, url = url, title = url,
-                agent = agent, instructions = Instructions.combine (above, level.text, level.replace)
+                agent = agent, instructions = Instructions.combine (above, level.text, level.replace),
+                previous = before != null ? before.id : "", fresh = fresh
             });
         });
         FlatWindow.cover (window, sheet);
@@ -222,21 +288,35 @@ public class Lookout.Application : Gtk.Application {
                 });
             }
         });
-        var anyway = false;
-        editor.post_requested.connect (() => {
-            editor.show_status (_("Posting…"), true);
-            active.post.begin (review, anyway, (object, result) => {
+        editor.post_requested.connect ((choice) => {
+            var anyway = editor.moved;
+            editor.show_busy (_("Posting…"));
+            active.post.begin (review, choice, anyway, (object, result) => {
                 try {
                     active.post.end (result);
-                    window.destroy ();
+                    editor.show_posted ("");
                 } catch (ReviewError.MOVED e) {
-                    anyway = true;
-                    editor.show_status (e.message, false, _("Post Anyway"));
+                    editor.show_moved (e.message);
+                } catch (ReviewError.UNRESOLVED e) {
+                    editor.show_posted (e.message);
                 } catch (Error e) {
-                    editor.show_status (_("Not everything was posted: %s").printf (e.message), false, _("Post the Rest"));
+                    editor.show_failed (_("Not everything was posted: %s").printf (e.message));
                 }
             });
         });
+        editor.resolve_requested.connect (() => {
+            editor.show_busy (_("Resolving…"));
+            active.resolve.begin (review, (object, result) => {
+                try {
+                    active.resolve.end (result);
+                    editor.show_posted ("");
+                } catch (Error e) {
+                    editor.show_posted (e.message);
+                }
+            });
+        });
+        editor.browse_requested.connect (() => Actions.open (review.page ()));
+        editor.close_requested.connect (() => window.destroy ());
         editor.discard_requested.connect (() => {
             active.discard (review);
             window.destroy ();
@@ -263,7 +343,16 @@ public class Lookout.Application : Gtk.Application {
         var review = options.lookup_value ("review", VariantType.STRING);
         var shown = options.lookup_value ("reviews", VariantType.STRING);
         var stopped = options.lookup_value ("stop-review", VariantType.STRING);
-        if (review != null) {
+        var again = options.lookup_value ("rereview", VariantType.STRING);
+        var moved = options.lookup_value ("updated", VariantType.STRING);
+        var over = options.lookup_value ("ended", VariantType.STRING);
+        if (moved != null) {
+            noticed (moved.get_string ());
+        } else if (over != null) {
+            ended (over.get_string ());
+        } else if (again != null) {
+            rereview.begin (again.get_string ());
+        } else if (review != null) {
             send_review.begin (review.get_string ());
         } else if (shown != null) {
             open_review.begin (shown.get_string ());
@@ -335,6 +424,8 @@ public class Lookout.Application : Gtk.Application {
         review_list = new ReviewList ();
         review_list.show_reviews (reviews.all);
         review_list.open_requested.connect ((review) => open_review.begin (review.id));
+        review_list.browse_requested.connect ((review) => Actions.open (review.page ()));
+        review_list.rereview_requested.connect ((review) => rereview.begin (review.id));
         review_list.stop_requested.connect ((review) => stop_review.begin (review.id));
         review_list.discard_requested.connect ((review) => {
             if (reviewer != null) {

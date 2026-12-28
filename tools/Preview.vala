@@ -84,14 +84,22 @@ namespace Lookout.Preview {
     private GenericArray<Review> reviews () {
         var all = new GenericArray<Review> ();
         all.add (new Review () {
-            repo = "octo/pdfkit", number = 212, title = "Add font fallback", state = ReviewState.READY,
+            id = "1", repo = "octo/pdfkit", number = 212, title = "Add font fallback", state = ReviewState.READY,
+            verdict = Verdict.SUGGESTIONS,
             summary = "The fallback works, but a missing font now costs a disk scan on every page.\n\nBuilt it and ran the tests: 41 passed."
         });
         all.add (new Review () { repo = "octo/vault", number = 41, title = "Bump dependencies", state = ReviewState.RUNNING });
         all.add (new Review () {
             repo = "octo/reports", number = 9, title = "Export as CSV", state = ReviewState.FAILED, message = "It ran out of time."
         });
-        all.add (new Review () { repo = "octo/toolbox", number = 7, title = "Port to GTK 4", state = ReviewState.POSTED });
+        all.add (new Review () {
+            id = "2", repo = "octo/toolbox", number = 7, title = "Port to GTK 4", state = ReviewState.POSTED, choice = "comment",
+            head = "one", latest_head = "two"
+        });
+        all.add (new Review () {
+            id = "3", repo = "octo/vault", number = 38, title = "Retry the sync", state = ReviewState.POSTED, choice = "approve",
+            posted_at = new DateTime.now_utc ().to_unix ()
+        });
         all[0].comments.add (new Comment () {
             path = "src/fonts.c", line = 88, body = "This scans the font folders again for every page. Keep the result.",
             context = " for (i = 0; i < pages; i++) {\n+    font = find_fallback (name);\n     draw (page, font);"
@@ -101,6 +109,27 @@ namespace Lookout.Preview {
             body = "Removing this check lets an empty name through.", context = "-    if (name == NULL || *name == 0)"
         });
         return all;
+    }
+
+    private Review again (ReviewState state) {
+        var review = reviews ()[0];
+        review.state = state;
+        review.verdict = Verdict.CHANGES;
+        review.previous = "old";
+        review.blocking = true;
+        review.choice = state == ReviewState.POSTED ? "request_changes" : "";
+        review.earlier.add (new Earlier () {
+            id = 1, path = "src/view.c", line = 40, thread = "a", done = true, resolve = true,
+            body = "Check the return value."
+        });
+        review.earlier.add (new Earlier () {
+            id = 2, path = "src/view.c", line = 88, thread = "b", done = true, resolved = true, body = "Name this."
+        });
+        review.earlier.add (new Earlier () {
+            id = 3, path = "src/app.c", line = 12, thread = "c", body = "Disconnect the handler.",
+            note = "It is still never disconnected."
+        });
+        return review;
     }
 
     private void link (Snapshot snapshot) {
@@ -226,7 +255,8 @@ esac
         DirUtils.create_with_parents (directory, 0755);
         string[] names = { "popover-github", "popover-azure", "following-github", "following-azure", "icons",
                            "window-github", "window-azure",
-                           "popover-graph", "send-sheet", "review-list", "review-editor", "instructions" };
+                           "popover-graph", "send-sheet", "review-list", "review-editor", "instructions", "rereview-sheet",
+                           "rereview-editor", "posted" };
         foreach (unowned var name in names) {
             Gtk.Widget? child = null;
             if (name == "popover-github") {
@@ -271,6 +301,17 @@ esac
                                                 "Check error handling and that new behavior has tests.", level), 460);
             } else if (name == "review-editor") {
                 var editor = new ReviewEditor (reviews ()[0], "+++ b/src/fonts.c\n@@ -40,1 +88,1 @@\n-a\n+b\n");
+                window = dialog (editor, 640, 720);
+            } else if (name == "rereview-sheet") {
+                window = dialog (new SendSheet ("Re-Review octo/pdfkit #208", "octo/pdfkit", agents (), "",
+                                                "Check error handling.", new Instructions.Level (), true), 460);
+            } else if (name == "rereview-editor" || name == "posted") {
+                var review = again (name == "posted" ? ReviewState.POSTED : ReviewState.READY);
+                var editor = new ReviewEditor (review, "+++ b/src/fonts.c\n@@ -40,1 +88,1 @@\n-a\n+b\n");
+                if (name == "posted") {
+                    review.earlier[0].resolved = true;
+                    editor.show_posted ("");
+                }
                 window = dialog (editor, 640, 720);
             } else if (name == "instructions") {
                 var level = new Instructions.Level () { text = "Run meson test." };

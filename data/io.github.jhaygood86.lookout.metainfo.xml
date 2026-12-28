@@ -24,6 +24,13 @@
   <url type="bugtracker">https://github.com/jhaygood86/lookout/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.2.0" date="2026-12-28">
+      <description>
+        <p>Reviews end with a verdict you can act on: approve, approve with suggestions or request changes. After new
+          commits you can review again and resolve the threads that were dealt with. Posted reviews link to their page,
+          and the notification of a finished review arrives and stays.</p>
+      </description>
+    </release>
     <release version="1.1.0" date="2026-12-28">
       <description>
         <p>Review with AI: an agent reviews a pull request in the background, and you edit the review before it is

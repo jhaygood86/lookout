@@ -37,6 +37,110 @@ namespace Lookout {
         }
     }
 
+    /* What the agent thinks of the pull request as it stands */
+    public enum Verdict {
+        NONE,
+        APPROVE,
+        SUGGESTIONS,
+        CHANGES;
+
+        public string to_key () {
+            switch (this) {
+                case APPROVE: return "approve";
+                case SUGGESTIONS: return "approve_with_suggestions";
+                case CHANGES: return "request_changes";
+                default: return "";
+            }
+        }
+
+        public static Verdict from_key (string key) {
+            foreach (var verdict in new Verdict[] { APPROVE, SUGGESTIONS, CHANGES }) {
+                if (verdict.to_key () == key) {
+                    return verdict;
+                }
+            }
+            return NONE;
+        }
+
+        public string title () {
+            switch (this) {
+                case APPROVE: return _("Approve");
+                case SUGGESTIONS: return _("Approve with Suggestions");
+                case CHANGES: return _("Request Changes");
+                default: return "";
+            }
+        }
+    }
+
+    /* How the person posts a review */
+    public enum Choice {
+        COMMENT,
+        APPROVE,
+        SUGGESTIONS,
+        CHANGES;
+
+        public string to_key () {
+            switch (this) {
+                case APPROVE: return "approve";
+                case SUGGESTIONS: return "approve_with_suggestions";
+                case CHANGES: return "request_changes";
+                default: return "comment";
+            }
+        }
+
+        public static Choice from_key (string key) {
+            foreach (var choice in new Choice[] { APPROVE, SUGGESTIONS, CHANGES }) {
+                if (choice.to_key () == key) {
+                    return choice;
+                }
+            }
+            return COMMENT;
+        }
+
+        public string title () {
+            switch (this) {
+                case APPROVE: return _("Approve");
+                case SUGGESTIONS: return _("Approve with Suggestions");
+                case CHANGES: return _("Request Changes");
+                default: return _("Comment Only");
+            }
+        }
+
+        /* What was done, once posted */
+        public string done () {
+            switch (this) {
+                case APPROVE: return _("Approved");
+                case SUGGESTIONS: return _("Approved with Suggestions");
+                case CHANGES: return _("Requested Changes");
+                default: return _("Commented");
+            }
+        }
+
+        /* An approval goes without the line comments */
+        public bool with_comments () {
+            return this != APPROVE;
+        }
+    }
+
+    /* A comment of an earlier review, and what became of it */
+    public class Earlier : Object {
+        public int id { get; set; default = 0; }
+        /* "" for a comment on no line */
+        public string path { get; set; default = ""; }
+        public int line { get; set; default = 0; }
+        public string side { get; set; default = "RIGHT"; }
+        public string body { get; set; default = ""; }
+        /* The thread at the service, or "" when there is none to resolve */
+        public string thread { get; set; default = ""; }
+        /* What others answered in it */
+        public string replies { get; set; default = ""; }
+        public bool resolved { get; set; default = false; }
+        public bool done { get; set; default = false; }
+        public string note { get; set; default = ""; }
+        /* The person wants the thread resolved with the next posting */
+        public bool resolve { get; set; default = false; }
+    }
+
     public class Comment : Object {
         public string path { get; set; default = ""; }
         public int line { get; set; default = 0; }
@@ -47,6 +151,8 @@ namespace Lookout {
         public string context { get; set; default = ""; }
         public bool include { get; set; default = true; }
         public bool posted { get; set; default = false; }
+        /* The thread it became, where the service says so when posting */
+        public string thread { get; set; default = ""; }
     }
 
     public class Review : Object {
@@ -69,6 +175,82 @@ namespace Lookout {
         public bool summary_posted { get; set; default = false; }
         public GenericArray<Comment> comments = new GenericArray<Comment> ();
         public int64 created { get; set; default = 0; }
+
+        public Verdict verdict { get; set; default = Verdict.NONE; }
+        /* The pull request is the person's own, which GitHub does not let them approve */
+        public bool own { get; set; default = false; }
+        /* How it was posted, or how posting it began; "" before that */
+        public string choice { get; set; default = ""; }
+        public bool voted { get; set; default = false; }
+        public string posted_url { get; set; default = ""; }
+        public int64 posted_at { get; set; default = 0; }
+        /* GitHub's number for the posted review, and Azure DevOps' for the summary's thread */
+        public string review_id { get; set; default = ""; }
+        public string summary_thread { get; set; default = ""; }
+        /* The newest commit of the pull request heard of since this was posted */
+        public string latest_head { get; set; default = ""; }
+        /* No longer watched for new commits */
+        public bool ended { get; set; default = false; }
+
+        /* For a re-review: the review it follows, whether all is to be looked at again, and what was said then */
+        public string previous { get; set; default = ""; }
+        public bool fresh { get; set; default = false; }
+        /* An earlier request for changes still stands at the service */
+        public bool blocking { get; set; default = false; }
+        public string earlier_summary { get; set; default = ""; }
+        public GenericArray<Earlier> earlier = new GenericArray<Earlier> ();
+
+        /* Posted without approval, so the person likely wants to hear of new commits */
+        public bool watched () {
+            return state == ReviewState.POSTED && !ended
+                && (choice == "" || choice == Choice.COMMENT.to_key () || choice == Choice.CHANGES.to_key ());
+        }
+
+        /* Commits have arrived since */
+        public bool updated () {
+            return watched () && latest_head != "" && latest_head != head;
+        }
+
+        /* The page of what was posted */
+        public string page () {
+            return posted_url != "" ? posted_url : url;
+        }
+    }
+
+    /* Whether a later review of this one's pull request is under way already */
+    public bool followed_up (GenericArray<Review> all, Review review) {
+        foreach (unowned var other in all.data) {
+            if (review.id != "" && other.previous == review.id && other.state != ReviewState.FAILED) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /* The ways a review can be posted, the suggested one first. GitHub refuses an approval of one's own. */
+    public Choice[] choices_for (Review review) {
+        var sent = review.summary_posted || review.voted;
+        foreach (unowned var comment in review.comments.data) {
+            sent = sent || comment.posted;
+        }
+        if (review.choice != "" && review.state == ReviewState.READY && sent) {
+            // Part of it is there already: only the rest of the same can follow
+            return { Choice.from_key (review.choice) };
+        }
+        if (review.own && review.service == Service.GITHUB) {
+            return { Choice.COMMENT };
+        }
+        switch (review.verdict) {
+            case APPROVE: return { Choice.APPROVE, Choice.SUGGESTIONS, Choice.COMMENT };
+            case SUGGESTIONS: return { Choice.SUGGESTIONS, Choice.APPROVE, Choice.COMMENT };
+            case CHANGES: return { Choice.CHANGES, Choice.COMMENT };
+            default: return { Choice.COMMENT };
+        }
+    }
+
+    /* One notification for all that is said about a pull request, so that each replaces the last */
+    public string notice_id (string url, string fallback) {
+        return pull_number (url) > 0 ? "pull:" + url.down () : fallback;
     }
 
     /* The number of a pull request's page on either service, or 0 */
@@ -124,7 +306,7 @@ namespace Lookout {
         public void add (Review review) {
             all.insert (0, review);
             for (var i = (int) all.length - 1; i >= 0 && all.length > KEPT; i--) {
-                if (!all[i].state.working ()) {
+                if (!all[i].state.working () && !all[i].watched ()) {
                     all.remove_index (i);
                 }
             }
@@ -159,8 +341,37 @@ namespace Lookout {
                         target = Data.text (node, "target"),
                         summary = Data.text (node, "summary"),
                         summary_posted = Data.flag (node, "summary_posted"),
-                        created = Data.number (node, "created")
+                        created = Data.number (node, "created"),
+                        verdict = Verdict.from_key (Data.text (node, "verdict")),
+                        own = Data.flag (node, "own"),
+                        choice = Data.text (node, "choice"),
+                        voted = Data.flag (node, "voted"),
+                        posted_url = Data.text (node, "posted_url"),
+                        posted_at = Data.number (node, "posted_at"),
+                        review_id = Data.text (node, "review_id"),
+                        summary_thread = Data.text (node, "summary_thread"),
+                        latest_head = Data.text (node, "latest_head"),
+                        ended = Data.flag (node, "ended"),
+                        previous = Data.text (node, "previous"),
+                        fresh = Data.flag (node, "fresh"),
+                        blocking = Data.flag (node, "blocking"),
+                        earlier_summary = Data.text (node, "earlier_summary")
                     };
+                    foreach (unowned var entry in Data.objects (Data.array (node, "earlier"))) {
+                        review.earlier.add (new Earlier () {
+                            id = (int) Data.number (entry, "id"),
+                            path = Data.text (entry, "path"),
+                            line = (int) Data.number (entry, "line"),
+                            side = Data.text (entry, "side"),
+                            body = Data.text (entry, "body"),
+                            thread = Data.text (entry, "thread"),
+                            replies = Data.text (entry, "replies"),
+                            resolved = Data.flag (entry, "resolved"),
+                            done = Data.flag (entry, "done"),
+                            note = Data.text (entry, "note"),
+                            resolve = Data.flag (entry, "resolve")
+                        });
+                    }
                     foreach (unowned var entry in Data.objects (Data.array (node, "comments"))) {
                         review.comments.add (new Comment () {
                             path = Data.text (entry, "path"),
@@ -169,7 +380,8 @@ namespace Lookout {
                             body = Data.text (entry, "body"),
                             context = Data.text (entry, "context"),
                             include = Data.flag (entry, "include"),
-                            posted = Data.flag (entry, "posted")
+                            posted = Data.flag (entry, "posted"),
+                            thread = Data.text (entry, "thread")
                         });
                     }
                     found.add (review);
@@ -198,7 +410,10 @@ namespace Lookout {
                     { "title", review.title }, { "url", review.url }, { "agent", review.agent },
                     { "instructions", review.instructions }, { "state", review.state.to_key () },
                     { "message", review.message }, { "task", review.task }, { "head", review.head },
-                    { "target", review.target }, { "summary", review.summary }
+                    { "target", review.target }, { "summary", review.summary }, { "verdict", review.verdict.to_key () },
+                    { "choice", review.choice }, { "posted_url", review.posted_url }, { "review_id", review.review_id },
+                    { "summary_thread", review.summary_thread }, { "latest_head", review.latest_head },
+                    { "previous", review.previous }, { "earlier_summary", review.earlier_summary }
                 };
                 for (var i = 0; i < texts.length[0]; i++) {
                     builder.set_member_name (texts[i, 0]).add_string_value (texts[i, 1]);
@@ -206,6 +421,29 @@ namespace Lookout {
                 builder.set_member_name ("number").add_int_value (review.number);
                 builder.set_member_name ("created").add_int_value (review.created);
                 builder.set_member_name ("summary_posted").add_boolean_value (review.summary_posted);
+                builder.set_member_name ("own").add_boolean_value (review.own);
+                builder.set_member_name ("voted").add_boolean_value (review.voted);
+                builder.set_member_name ("ended").add_boolean_value (review.ended);
+                builder.set_member_name ("fresh").add_boolean_value (review.fresh);
+                builder.set_member_name ("blocking").add_boolean_value (review.blocking);
+                builder.set_member_name ("posted_at").add_int_value (review.posted_at);
+                builder.set_member_name ("earlier").begin_array ();
+                foreach (unowned var item in review.earlier.data) {
+                    builder.begin_object ();
+                    builder.set_member_name ("id").add_int_value (item.id);
+                    builder.set_member_name ("path").add_string_value (item.path);
+                    builder.set_member_name ("line").add_int_value (item.line);
+                    builder.set_member_name ("side").add_string_value (item.side);
+                    builder.set_member_name ("body").add_string_value (item.body);
+                    builder.set_member_name ("thread").add_string_value (item.thread);
+                    builder.set_member_name ("replies").add_string_value (item.replies);
+                    builder.set_member_name ("resolved").add_boolean_value (item.resolved);
+                    builder.set_member_name ("done").add_boolean_value (item.done);
+                    builder.set_member_name ("note").add_string_value (item.note);
+                    builder.set_member_name ("resolve").add_boolean_value (item.resolve);
+                    builder.end_object ();
+                }
+                builder.end_array ();
                 builder.set_member_name ("comments").begin_array ();
                 foreach (unowned var comment in review.comments.data) {
                     builder.begin_object ();
@@ -216,6 +454,7 @@ namespace Lookout {
                     builder.set_member_name ("context").add_string_value (comment.context);
                     builder.set_member_name ("include").add_boolean_value (comment.include);
                     builder.set_member_name ("posted").add_boolean_value (comment.posted);
+                    builder.set_member_name ("thread").add_string_value (comment.thread);
                     builder.end_object ();
                 }
                 builder.end_array ().end_object ();
@@ -386,12 +625,28 @@ namespace Lookout.ReviewText {
     private const int MOST_BODY = 4000;
     private const int MOST_SUMMARY = 20000;
 
+    private string clip (string text, int most) {
+        var clean = text.strip ();
+        return clean.char_count () > most ? clean.substring (0, clean.index_of_nth_char (most)) + "…" : clean;
+    }
+
     public string prompt (Review review, string description, bool may_run) {
         var text = new StringBuilder ();
+        var again = review.previous != "";
         text.append (
             "Review the pull request checked out in this folder. The changes are in .lookout/pr.diff, and the files are "
             + "as the pull request leaves them.\n"
         );
+        if (again) {
+            text.append (
+                "It was reviewed before, and has changed since. .lookout/since.diff holds what changed since that review; "
+                + "where there is no such file, compare with .lookout/previous.diff, the changes as they were then.\n"
+            );
+            text.append (review.fresh
+                ? "Review all of it again, and also check what became of each earlier comment.\n"
+                : "Check what became of each earlier comment. Report new problems only where the changes since the last "
+                  + "review brought them in.\n");
+        }
         if (may_run) {
             text.append ("You may build and test it. Nothing you change here reaches the repository.\n");
         }
@@ -399,10 +654,21 @@ namespace Lookout.ReviewText {
             "Report real problems: bugs, security issues, missing cases, and anything the instructions below ask for. "
             + "Say nothing you have not checked.\n\n"
             + "Write your review to /out/review.json, and nothing else to that file:\n"
-            + """{"summary": "Markdown", "comments": [{"path": "file", "line": 12, "side": "RIGHT", "body": "Markdown"}]}"""
-            + "\nA comment's line must be a line shown in the diff: its number in the new file with side \"RIGHT\", or "
+            + """{"verdict": "approve", "summary": "Markdown", "comments": [{"path": "file", "line": 12, """
+            + """"side": "RIGHT", "body": "Markdown"}]"""
+            + (again ? """, "requested": [{"id": 1, "done": true, "note": "Markdown"}]}""" : "}")
+            + "\n\"verdict\" is \"approve\" when it can be merged as it is, \"approve_with_suggestions\" when what you "
+            + "found need not hold it back, and \"request_changes\" when something must change first.\n"
+            + "A comment's line must be a line shown in the diff: its number in the new file with side \"RIGHT\", or "
             + "in the old file with side \"LEFT\" for a removed line. Put anything else in the summary.\n"
         );
+        if (again) {
+            text.append ("In \"requested\", say for each id below whether it has been dealt with, and if not, what is left.\n");
+            foreach (unowned var item in review.earlier.data) {
+                var where = item.path == "" ? "the summary" : "%s line %d".printf (item.path, item.line);
+                text.append_printf ("\nid %d, on %s:\n%s\n", item.id, where, item.body);
+            }
+        }
         if (review.instructions != "") {
             text.append_printf ("\nInstructions from the person asking:\n%s\n", review.instructions);
         }
@@ -412,13 +678,16 @@ namespace Lookout.ReviewText {
         );
         text.append (Data.clean (review.title) + "\n\n");
         text.append (description.char_count () > 4000 ? description.substring (0, description.index_of_nth_char (4000)) : description);
+        if (again) {
+            text.append_printf ("\n\nThe earlier review's summary:\n%s", clip (review.earlier_summary, 4000));
+            foreach (unowned var item in review.earlier.data) {
+                if (item.replies != "") {
+                    text.append_printf ("\n\nReplies to id %d:\n%s", item.id, clip (item.replies, 2000));
+                }
+            }
+        }
         text.append ("\n-----\n");
         return text.str;
-    }
-
-    private string clip (string text, int most) {
-        var clean = text.strip ();
-        return clean.char_count () > most ? clean.substring (0, clean.index_of_nth_char (most)) + "…" : clean;
     }
 
     /* Fills in the review from what the agent wrote. A comment on a line the diff does not show joins the summary,
@@ -426,6 +695,7 @@ namespace Lookout.ReviewText {
     public void read (Review review, string? json, string answer, string diff) {
         var files = Diff.parse (diff);
         review.comments = new GenericArray<Comment> ();
+        review.verdict = NONE;
         Json.Object? root = null;
         if (json != null) {
             try {
@@ -439,6 +709,16 @@ namespace Lookout.ReviewText {
             return;
         }
 
+        review.verdict = Verdict.from_key (Data.text (root, "verdict"));
+        foreach (unowned var node in Data.objects (Data.array (root, "requested"))) {
+            foreach (unowned var item in review.earlier.data) {
+                if (item.id == (int) Data.number (node, "id")) {
+                    item.done = Data.flag (node, "done");
+                    item.note = clip (Data.text (node, "note"), MOST_BODY);
+                    item.resolve = item.done && !item.resolved && item.thread != "";
+                }
+            }
+        }
         var summary = new StringBuilder (clip (Data.text (root, "summary"), MOST_SUMMARY));
         var moved = new StringBuilder ();
         foreach (unowned var node in Data.objects (Data.array (root, "comments"))) {

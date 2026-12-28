@@ -1,4 +1,4 @@
-project('io.github.jhaygood86.lookout', 'vala', 'c', version: '1.1.0', meson_version: '>= 1.0', license: 'GPL-3.0-or-later')
+project('io.github.jhaygood86.lookout', 'vala', 'c', version: '1.2.0', meson_version: '>= 1.0', license: 'GPL-3.0-or-later')
 
 vala_args = ['--target-glib', '2.80']
 add_project_arguments('-DGETTEXT_PACKAGE="@0@"'.format(meson.project_name()), language: 'c')
@@ -23,7 +23,7 @@ core = static_library('lookout-core',
         'src/core/Agent.vala', 'src/core/AgentTasks.vala', 'src/core/Reviewer.vala', 'src/core/Reviews.vala',
         'src/core/AzureDevOps.vala', 'src/core/AzureLogin.vala', 'src/core/Checkouts.vala',
         'src/core/GitHub.vala', 'src/core/Json.vala', 'src/core/Models.vala', 'src/core/Paths.vala', 'src/core/Process.vala',
-        'src/core/Runs.vala', 'src/core/Store.vala', 'src/core/Tools.vala', 'src/core/Watcher.vala'
+        'src/core/Runs.vala', 'src/core/Store.vala', 'src/core/Follow.vala', 'src/core/Tools.vala', 'src/core/Watcher.vala'
     ),
     dependencies: core_deps,
     pic: true,

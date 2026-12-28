@@ -91,29 +91,51 @@ public class Lookout.CodeSnippet : Gtk.Box {
     }
 }
 
-/* The agent's review, for the person to change before any of it is posted. */
+/* The agent's review, for the person to change before any of it is posted, and what became of it once it is. */
 public class Lookout.ReviewEditor : Gtk.Box {
-    public signal void post_requested ();
+    public signal void post_requested (Choice choice);
+    public signal void resolve_requested ();
+    public signal void browse_requested ();
+    public signal void close_requested ();
     public signal void discard_requested ();
     /* Something was changed and is worth keeping */
     public signal void edited ();
 
     public Review review { get; private set; }
+    /* The pull request has moved on: only a comment can be posted now */
+    public bool moved { get; private set; default = false; }
     private HashTable<string, Diff.File> files;
-    private Gtk.Box comments = new Gtk.Box (VERTICAL, 12);
-    private Gtk.Label status = new Gtk.Label (null) { xalign = 0, wrap = true, max_width_chars = 60, visible = false };
-    private Gtk.Button post;
+    private Gtk.Box comments;
+    private Gtk.Label status = new Gtk.Label (null) { xalign = 0, wrap = true, max_width_chars = 60 };
+    /* The mark beside the status once posted */
+    private Gtk.Image mark = new Gtk.Image () { visible = false };
+    private Gtk.Box line = new Gtk.Box (HORIZONTAL, 6);
+    private Gtk.Box actions = new Gtk.Box (HORIZONTAL, 6) { halign = END };
 
     public ReviewEditor (Review review, string diff) {
         Object (orientation: Gtk.Orientation.VERTICAL);
         this.review = review;
         files = Diff.parse (diff);
+        status.add_css_class (Granite.CssClass.SMALL);
+        line.append (mark);
+        line.append (status);
+        build ();
+    }
+
+    private void build () {
+        Gtk.Widget? child;
+        while ((child = get_first_child ()) != null) {
+            remove (child);
+        }
         var editable = review.state == ReviewState.READY;
         var box = ReviewViews.page ();
 
         box.append (new Granite.HeaderLabel (review.title) {
             secondary_text = "%s #%lld".printf (review.repo, review.number)
         });
+        if (review.verdict != Verdict.NONE) {
+            box.append (verdict ());
+        }
         box.append (new Granite.HeaderLabel (_("Summary")));
         var summary = new Gtk.TextView () { editable = editable };
         summary.buffer.text = review.summary;
@@ -123,7 +145,12 @@ public class Lookout.ReviewEditor : Gtk.Box {
         });
         box.append (ReviewViews.editor (summary, 100, _("Summary")));
 
+        if (review.earlier.length > 0) {
+            add_earlier (box, editable);
+        }
+
         box.append (new Granite.HeaderLabel (_("Line Comments")));
+        comments = new Gtk.Box (VERTICAL, 12);
         box.append (comments);
         show_comments ();
         if (editable && files.size () > 0) {
@@ -134,29 +161,175 @@ public class Lookout.ReviewEditor : Gtk.Box {
         append (scrolled);
         append (new Gtk.Separator (HORIZONTAL));
 
-        var bar = new Gtk.Box (HORIZONTAL, 6) {
+        var bar = new Gtk.Box (VERTICAL, 6) {
             margin_start = 12, margin_end = 12, margin_top = 9, margin_bottom = 9
         };
-        var discard = new Gtk.Button.with_label (_("Discard"));
-        discard.clicked.connect (() => discard_requested ());
-        post = new Gtk.Button.with_label (_("Post Review")) { visible = editable };
-        post.add_css_class (Granite.CssClass.SUGGESTED);
-        post.clicked.connect (() => post_requested ());
-        status.hexpand = true;
-        var spacer = new Gtk.Box (HORIZONTAL, 0) { hexpand = true };
-        bar.append (discard);
-        bar.append (status);
-        bar.append (spacer);
-        bar.append (post);
+        if (line.get_parent () != null) {
+            ((Gtk.Box) line.get_parent ()).remove (line);
+            ((Gtk.Box) actions.get_parent ()).remove (actions);
+        }
+        var row = new Gtk.Box (HORIZONTAL, 6);
+        if (editable) {
+            var discard = new Gtk.Button.with_label (_("Discard"));
+            discard.clicked.connect (() => discard_requested ());
+            row.append (discard);
+        }
+        actions.hexpand = true;
+        row.append (actions);
+        bar.append (line);
+        bar.append (row);
         append (bar);
+
+        if (editable) {
+            offer (choices_for (review));
+            say (note ());
+        }
     }
 
-    /* What went wrong, or what is happening */
-    public void show_status (string text, bool busy, string post_label = "") {
+    private Gtk.Widget verdict () {
+        var box = new Gtk.Box (HORIZONTAL, 6);
+        box.append (new Gtk.Label (_("Agent’s verdict:")));
+        var said = new Gtk.Label (review.verdict.title ());
+        said.add_css_class (Granite.CssClass.CARD);
+        said.add_css_class (review.verdict == Verdict.CHANGES ? Granite.CssClass.WARNING : Granite.CssClass.SUCCESS);
+        said.margin_start = 3;
+        box.append (said);
+        return box;
+    }
+
+    /* What limits the choices here, or "" */
+    private string note () {
+        if (review.own && review.service == Service.GITHUB) {
+            return _("GitHub doesn’t let you approve your own pull request.");
+        }
+        if (review.service == Service.GITHUB && review.blocking) {
+            return _("Comment Only does not lift your earlier change request.");
+        }
+        return "";
+    }
+
+    private void say (string text) {
         status.label = text;
         status.visible = text != "";
-        post.sensitive = !busy;
-        post.label = post_label != "" ? post_label : _("Post Review");
+    }
+
+    private void clear_actions () {
+        Gtk.Widget? child;
+        while ((child = actions.get_first_child ()) != null) {
+            actions.remove (child);
+        }
+    }
+
+    private Gtk.Button button (string label, bool suggested) {
+        var made = new Gtk.Button.with_label (label);
+        if (suggested) {
+            made.add_css_class (Granite.CssClass.SUGGESTED);
+        }
+        actions.append (made);
+        return made;
+    }
+
+    /* The suggested choice is put last, where the eye ends */
+    private void offer (Choice[] choices, string rest = "") {
+        clear_actions ();
+        for (var i = choices.length - 1; i >= 0; i--) {
+            var choice = choices[i];
+            var label = rest != "" ? rest : choice.title ();
+            if (choices.length == 1 && rest == "" && review.verdict == Verdict.NONE) {
+                label = _("Post Review");
+            }
+            button (label, i == 0).clicked.connect (() => post_requested (choice));
+        }
+    }
+
+    /* Something is happening */
+    public void show_busy (string text) {
+        say (text);
+        actions.sensitive = false;
+    }
+
+    public void show_moved (string text) {
+        moved = true;
+        say (text);
+        actions.sensitive = true;
+        offer ({ Choice.COMMENT }, _("Comment Anyway"));
+    }
+
+    public void show_failed (string text) {
+        say (text);
+        actions.sensitive = true;
+        var choices = choices_for (review);
+        offer (moved ? new Choice[] { Choice.COMMENT } : choices, choices.length == 1 ? _("Post the Rest") : "");
+    }
+
+    /* The review is there; @trouble says what else did not work */
+    public void show_posted (string trouble) {
+        build ();
+        actions.sensitive = true;
+        clear_actions ();
+        mark.icon_name = trouble == "" ? "process-completed-symbolic" : "dialog-warning-symbolic";
+        mark.visible = true;
+        var done = review.choice == "" ? _("Posted") : Choice.from_key (review.choice).done ();
+        say (trouble != "" ? trouble : "%s.".printf (done));
+        var left = false;
+        foreach (unowned var item in review.earlier.data) {
+            left = left || (item.resolve && !item.resolved);
+        }
+        if (left) {
+            button (_("Resolve the Rest"), false).clicked.connect (() => resolve_requested ());
+        }
+        button (_("Close"), false).clicked.connect (() => close_requested ());
+        button (_("View on %s").printf (review.service.title ()), true).clicked.connect (() => browse_requested ());
+    }
+
+    private void add_earlier (Gtk.Box box, bool editable) {
+        var done = 0;
+        foreach (unowned var item in review.earlier.data) {
+            done += item.done ? 1 : 0;
+        }
+        box.append (new Granite.HeaderLabel (_("Your Earlier Comments")) {
+            secondary_text = _("%d of %d done").printf (done, (int) review.earlier.length)
+        });
+        var list = new Gtk.ListBox () { selection_mode = NONE };
+        list.add_css_class (Granite.CssClass.CARD);
+        foreach (unowned var item in review.earlier.data) {
+            list.append (earlier_row (item, editable));
+        }
+        box.append (list);
+    }
+
+    private Gtk.Widget earlier_row (Earlier item, bool editable) {
+        var row = new Gtk.Box (HORIZONTAL, 9) {
+            margin_start = 9, margin_end = 9, margin_top = 6, margin_bottom = 6
+        };
+        row.append (new Gtk.Image.from_icon_name (item.done ? "process-completed-symbolic" : "dialog-warning-symbolic") {
+            valign = START
+        });
+        var words = new Gtk.Box (VERTICAL, 3) { hexpand = true };
+        var where = item.path == "" ? _("Summary") : _("%s, line %d").printf (item.path, item.line);
+        words.append (new Gtk.Label ("%s · %s".printf (where, item.done ? _("Done") : _("Not done"))) {
+            xalign = 0, ellipsize = START
+        });
+        words.append (ReviewViews.small (item.body));
+        if (item.note != "") {
+            words.append (ReviewViews.small (item.note));
+        }
+        row.append (words);
+        if (item.resolved) {
+            var already = ReviewViews.small (_("Resolved"));
+            already.valign = CENTER;
+            row.append (already);
+        } else if (item.thread != "") {
+            var tick = new Gtk.CheckButton.with_label (_("Resolve")) {
+                active = item.resolve, sensitive = editable, valign = CENTER
+            };
+            tick.toggled.connect (() => {
+                item.resolve = tick.active;
+                edited ();
+            });
+            row.append (tick);
+        }
+        return row;
     }
 
     private void show_comments () {

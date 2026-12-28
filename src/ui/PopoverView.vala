@@ -18,6 +18,8 @@ public class Lookout.PopoverView : Gtk.Box {
     public signal void review_requested (Item item);
     public signal void review_opened (Review review);
     public signal void review_stopped (Review review);
+    public signal void review_browsed (Review review);
+    public signal void rereview_requested (Review review);
 
     /* Whether an item's repository has a checkout, which is when Ask Agent is offered */
     public delegate bool HasCheckout (string repo);
@@ -28,6 +30,8 @@ public class Lookout.PopoverView : Gtk.Box {
     private bool[] expanded = new bool[Section.REPOSITORIES + 1];
     private Snapshot? shown = null;
     private GenericArray<Review> reviews = new GenericArray<Review> ();
+    /* Those of them whose pull request has changed since */
+    private GenericSet<string> again = new GenericSet<string> (str_hash, str_equal);
     /* Whether this system can review in the background */
     private bool can_review = false;
 
@@ -84,9 +88,19 @@ public class Lookout.PopoverView : Gtk.Box {
     public void show_reviews (GenericArray<Review> all, bool available) {
         can_review = available;
         reviews = new GenericArray<Review> ();
+        again = new GenericSet<string> (str_hash, str_equal);
+        var recent = new DateTime.now_utc ().to_unix () - 24 * 60 * 60;
         foreach (unowned var review in all.data) {
-            if (review.service == service && review.state != ReviewState.POSTED) {
+            if (review.service != service) {
+                continue;
+            }
+            // A posted one stays for a day, and comes back when its pull request changes
+            var redo = review.updated () && !followed_up (all, review);
+            if (review.state != ReviewState.POSTED || redo || (!review.ended && review.posted_at > recent)) {
                 reviews.add (review);
+                if (redo) {
+                    again.add (review.id);
+                }
             }
         }
         if (shown != null) {
@@ -155,16 +169,33 @@ public class Lookout.PopoverView : Gtk.Box {
             subtitle.add_css_class (Granite.CssClass.SMALL);
             words.append (subtitle);
             var content = new Gtk.Box (HORIZONTAL, 9);
-            content.append (new Gtk.Image.from_icon_name (ReviewViews.state_icon (review.state)) { valign = CENTER });
+            content.append (new Gtk.Image.from_icon_name (ReviewViews.state_icon (review)) { valign = CENTER });
             content.append (words);
             var open = new Gtk.Button () { child = content, hexpand = true };
             open.add_css_class (Granite.STYLE_CLASS_FLAT);
             open.add_css_class (Granite.STYLE_CLASS_MENUITEM);
-            open.clicked.connect (() => review_opened (review));
+            open.clicked.connect (() => {
+                if (review.state == ReviewState.POSTED) {
+                    review_browsed (review);
+                } else {
+                    review_opened (review);
+                }
+            });
+            if (review.state == ReviewState.POSTED) {
+                open.tooltip_text = _("View on %s").printf (service.title ());
+            }
             var box = new Gtk.Box (HORIZONTAL, 0) { margin_start = 3, margin_end = 6 };
             box.append (open);
             if (review.state.working ()) {
                 box.append (action ("process-stop-symbolic", _("Stop"), () => review_stopped (review)));
+            } else if (again.contains (review.id)) {
+                var redo = new Gtk.Button.with_label (_("Re-Review…")) { valign = CENTER };
+                redo.add_css_class (Granite.STYLE_CLASS_FLAT);
+                redo.clicked.connect (() => rereview_requested (review));
+                box.append (redo);
+            } else if (review.state == ReviewState.POSTED) {
+                box.append (action ("adw-external-link-symbolic", _("View on %s").printf (service.title ()),
+                                    () => review_browsed (review)));
             }
             body.append (box);
         }
@@ -294,11 +325,24 @@ public class Lookout.PopoverView : Gtk.Box {
         };
         box.append (open);
 
-        if (item.repo != "" && has_checkout (item.repo)) {
+        var asks = item.repo != "" && has_checkout (item.repo);
+        var reviews = reviewable && can_review && pull_number (item.url) > 0;
+        Gtk.Revealer? menu = null;
+        if (asks && reviews) {
+            // One AI button; what it can do opens under the row
+            menu = ai_menu (item);
+            var toggle = new Gtk.ToggleButton () {
+                icon_name = "ai-ask-symbolic",
+                tooltip_text = _("Ask Agent or Review with AI"),
+                valign = CENTER
+            };
+            toggle.add_css_class (Granite.STYLE_CLASS_FLAT);
+            toggle.bind_property ("active", menu, "reveal-child", SYNC_CREATE);
+            box.append (toggle);
+        } else if (asks) {
             box.append (action ("ai-ask-symbolic", _("Ask Agent"), () => ask_requested (item)));
-        }
-        if (reviewable && can_review && pull_number (item.url) > 0) {
-            box.append (action ("edit-find-symbolic", _("Review with AI"), () => review_requested (item)));
+        } else if (reviews) {
+            box.append (action ("ai-ask-symbolic", _("Review with AI"), () => review_requested (item)));
         }
         if (item.markable) {
             box.append (action ("object-select-symbolic", _("Mark as read"), () => mark_read_requested (item)));
@@ -307,7 +351,38 @@ public class Lookout.PopoverView : Gtk.Box {
             box.append (action ("window-close-symbolic", _("Dismiss"), () => dismiss_requested (item)));
         }
 
-        return box;
+        if (menu == null) {
+            return box;
+        }
+        var both = new Gtk.Box (VERTICAL, 0);
+        both.append (box);
+        both.append (menu);
+        return both;
+    }
+
+    private Gtk.Revealer ai_menu (Item item) {
+        var choices = new Gtk.Box (VERTICAL, 0) {
+            margin_start = 28,
+            margin_end = 6,
+            margin_bottom = 3
+        };
+        choices.append (choice (_("Ask Agent"), () => ask_requested (item)));
+        choices.append (choice (_("Review with AI"), () => review_requested (item)));
+        return new Gtk.Revealer () {
+            child = choices
+        };
+    }
+
+    private Gtk.Button choice (string label, owned Pressed pressed) {
+        var button = new Gtk.Button () {
+            child = new Gtk.Label (label) { xalign = 0 }
+        };
+        button.update_property (Gtk.AccessibleProperty.LABEL, label, -1);
+        button.tooltip_text = label;
+        button.add_css_class (Granite.STYLE_CLASS_FLAT);
+        button.add_css_class (Granite.STYLE_CLASS_MENUITEM);
+        button.clicked.connect (() => pressed ());
+        return button;
     }
 
     private delegate void Pressed ();

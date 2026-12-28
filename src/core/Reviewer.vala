@@ -8,6 +8,8 @@ namespace Lookout {
     public errordomain ReviewError {
         /* The pull request has commits the review did not see */
         MOVED,
+        /* Posted, but a thread stayed open */
+        UNRESOLVED,
         FAILED
     }
 
@@ -19,6 +21,25 @@ namespace Lookout {
         public string description = "";
         public string title = "";
         public string clone_url = "";
+        /* Not merged or closed */
+        public bool open = true;
+        /* The person's own, where the service says */
+        public bool own = false;
+    }
+
+    /* A thread of comments on a pull request, as the service has it */
+    public class Discussion : Object {
+        public string id = "";
+        /* "" for one on no line */
+        public string path = "";
+        /* What it began with */
+        public string body = "";
+        /* GitHub's number for the review it came with */
+        public string review_id = "";
+        /* Begun by the person */
+        public bool mine = false;
+        public bool resolved = false;
+        public string replies = "";
     }
 
     /* What differs between the services */
@@ -26,8 +47,10 @@ namespace Lookout {
         public abstract async Pull pull (string repo, int64 number) throws Error;
         /* Sets up @git to fetch from the service; the credential goes to that program only */
         public abstract async void authorize (Command git, string repo) throws Error;
-        /* Posts what is included and not yet posted, marking each as it goes */
-        public abstract async void post (Review review) throws Error;
+        /* Posts what is included and not yet posted, marking each as it goes, and takes the side @choice says */
+        public abstract async void post (Review review, Choice choice) throws Error;
+        public abstract async Discussion[] threads (string repo, int64 number) throws Error;
+        public abstract async void resolve (string repo, int64 number, string thread) throws Error;
     }
 
     public class Reviewer : Object {
@@ -150,7 +173,8 @@ namespace Lookout {
 
         /* Puts the pull request's files in @directory, with the diff beside them, and returns the diff. Links are
          * checked out as plain files, so nothing written here can land elsewhere. */
-        public async string prepare (string directory, Pull pull, Command fetch, string? checkout) throws Error {
+        public async string prepare (string directory, Pull pull, Command fetch, string? checkout,
+                                     Review? before = null) throws Error {
             Tool.remove_tree (directory);
             if (DirUtils.create_with_parents (directory, 0700) != 0) {
                 throw new ReviewError.FAILED (_("A private copy could not be made"));
@@ -193,7 +217,95 @@ namespace Lookout {
             Tool.remove_tree (own);
             DirUtils.create (own, 0700);
             FileUtils.set_contents (Path.build_filename (own, "pr.diff"), diff);
+            if (before != null) {
+                yield add_earlier_changes (own, directory, pull, fetch, before);
+            }
             return diff;
+        }
+
+        /* What changed since @before was made or, where a forced push took its commit away, what there was then */
+        private async void add_earlier_changes (string own, string directory, Pull pull, Command fetch, Review before)
+                throws Error {
+            var command = plain_git ();
+            if (Regex.match_simple ("^[0-9a-f]{40,64}$", before.head)) {
+                try {
+                    try {
+                        yield run_git (command, directory, { "cat-file", "-e", before.head + "^{commit}" });
+                    } catch (Error e) {
+                        yield run_git (fetch, directory, { "fetch", "--quiet", "--no-tags", "--", pull.clone_url, before.head });
+                    }
+                    var since = yield run_git (command, directory,
+                        { "diff", "--no-color", "--no-ext-diff", "--no-textconv", before.head, pull.head });
+                    FileUtils.set_contents (Path.build_filename (own, "since.diff"), since);
+                    return;
+                } catch (Error e) {
+                    debug ("%s", e.message);
+                }
+            }
+            FileUtils.set_contents (Path.build_filename (own, "previous.diff"), diff (before));
+        }
+
+        private static bool same_text (string a, string b) {
+            return a.replace ("\r", "").strip () == b.replace ("\r", "").strip ();
+        }
+
+        /* The thread a posted comment became */
+        private static Discussion? thread_of (Discussion[] threads, Review review, string id, string path, string body) {
+            foreach (unowned var thread in threads) {
+                if (id != "" && thread.id == id) {
+                    return thread;
+                }
+            }
+            foreach (unowned var thread in threads) {
+                if (id == "" && thread.mine && thread.path == path && same_text (thread.body, body)
+                    && (review.review_id == "" || thread.review_id == "" || thread.review_id == review.review_id)) {
+                    return thread;
+                }
+            }
+            return null;
+        }
+
+        /* What the person has said on this pull request through Lookout, and how each thread of it stands */
+        public static void carry_over (Review review, Review before, Discussion[] threads) {
+            review.earlier = new GenericArray<Earlier> ();
+            review.earlier_summary = before.summary;
+            review.blocking = before.choice == Choice.CHANGES.to_key ()
+                || (before.blocking && before.choice == Choice.COMMENT.to_key ());
+            var taken = new GenericSet<string> (str_hash, str_equal);
+            Earlier[] found = {};
+            foreach (unowned var item in before.earlier.data) {
+                if (!item.resolved && item.thread != "") {
+                    found += new Earlier () {
+                        path = item.path, line = item.line, side = item.side, body = item.body, thread = item.thread
+                    };
+                }
+            }
+            if (before.summary_thread != "") {
+                found += new Earlier () { body = before.summary, thread = before.summary_thread };
+            }
+            var with_comments = before.choice == "" || Choice.from_key (before.choice).with_comments ();
+            foreach (unowned var comment in before.comments.data) {
+                if (comment.posted && with_comments) {
+                    var thread = thread_of (threads, before, comment.thread, comment.path, comment.body);
+                    found += new Earlier () {
+                        path = comment.path, line = comment.line, side = comment.side, body = comment.body,
+                        thread = thread != null ? thread.id : comment.thread
+                    };
+                }
+            }
+            foreach (var item in found) {
+                if (item.thread != "" && !taken.add (item.thread)) {
+                    continue;
+                }
+                foreach (unowned var thread in threads) {
+                    if (thread.id == item.thread) {
+                        item.resolved = thread.resolved;
+                        item.replies = thread.replies;
+                    }
+                }
+                item.id = (int) review.earlier.length + 1;
+                review.earlier.add (item);
+            }
         }
 
         /* Takes a new review as far as handing it to the agent. @checkout is a folder of the repository, or null. */
@@ -210,7 +322,14 @@ namespace Lookout {
                 review.title = Data.clean (pull.title);
                 review.head = pull.head;
                 review.target = pull.target;
-                yield prepare (folder (review), pull, fetch, checkout);
+                review.own = pull.own;
+                var before = review.previous != "" ? reviews.find (review.previous) : null;
+                if (before == null) {
+                    review.previous = "";
+                } else {
+                    carry_over (review, before, yield host.threads (review.repo, review.number));
+                }
+                yield prepare (folder (review), pull, fetch, checkout, before);
                 // Stopped while the copy was being made
                 if (reviews.find (review.id) == null || review.state != PREPARING) {
                     Tool.remove_tree (folder (review));
@@ -344,24 +463,64 @@ namespace Lookout {
             }
         }
 
-        /* Posts what the person kept. Says so first if the pull request has moved on, unless @anyway. */
-        public async void post (Review review, bool anyway = false) throws Error {
+        /* Posts what the person kept. Says so first if the pull request has moved on, unless @anyway, and then only
+         * as a comment: nothing is approved that the agent did not see. */
+        public async void post (Review review, Choice choice, bool anyway = false) throws Error {
             if (review.state != READY) {
                 return;
             }
             var host = hosts[review.service.to_key ()];
-            if (!anyway) {
-                var now = yield host.pull (review.repo, review.number);
-                if (now.head != review.head) {
-                    throw new ReviewError.MOVED (_("The pull request has new commits since this review."));
-                }
+            var now = yield host.pull (review.repo, review.number);
+            var moved = now.head != review.head;
+            if (moved && !anyway) {
+                throw new ReviewError.MOVED (_("The pull request has new commits since this review."));
             }
+            var chosen = moved ? Choice.COMMENT : choice;
+            review.choice = chosen.to_key ();
             try {
-                yield host.post (review);
+                yield host.post (review, chosen);
                 review.state = POSTED;
                 review.message = "";
+                review.posted_at = new DateTime.now_utc ().to_unix ();
+                review.latest_head = now.head;
+                // This one is what there is to follow up from now on
+                foreach (unowned var other in reviews.all.data) {
+                    if (other != review && other.state == POSTED && other.service == review.service
+                        && other.repo.down () == review.repo.down () && other.number == review.number) {
+                        other.ended = true;
+                    }
+                }
             } finally {
                 reviews.save ();
+            }
+            yield resolve (review);
+        }
+
+        /* Resolves the threads the person ticked, once the review is there */
+        public async void resolve (Review review) throws Error {
+            if (review.state != POSTED) {
+                return;
+            }
+            var host = hosts[review.service.to_key ()];
+            string[] open = {};
+            var why = "";
+            foreach (unowned var item in review.earlier.data) {
+                if (!item.resolve || item.resolved || item.thread == "") {
+                    continue;
+                }
+                try {
+                    yield host.resolve (review.repo, review.number, item.thread);
+                    item.resolved = true;
+                } catch (Error e) {
+                    why = e.message;
+                    open += item.path == "" ? _("the summary") : _("%s, line %d").printf (item.path, item.line);
+                }
+            }
+            reviews.save ();
+            if (open.length > 0) {
+                throw new ReviewError.UNRESOLVED (
+                    _("Posted, but these threads stayed open: %s. %s").printf (string.joinv ("; ", open), why)
+                );
             }
         }
     }

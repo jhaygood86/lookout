@@ -48,8 +48,9 @@ public class Lookout.AzureDevOps : Object, Lookout.Host {
         return Uri.escape_string (segment, null, false);
     }
 
-    private async Json.Object request (string url, string token, string? body, Cancellable? cancellable) throws Error {
-        var message = new Soup.Message (body == null ? "GET" : "POST", url);
+    private async Json.Object request (string url, string token, string? body, Cancellable? cancellable,
+                                       string? method = null) throws Error {
+        var message = new Soup.Message (method ?? (body == null ? "GET" : "POST"), url);
         if (message == null) {
             throw new IOError.INVALID_ARGUMENT ("Not an address");
         }
@@ -113,9 +114,11 @@ public class Lookout.AzureDevOps : Object, Lookout.Host {
         }
         string https, ssh;
         Checkouts.addresses (AZURE, repo, out https, out ssh);
+        var state = Data.text (answer, "status");
         return new Pull () {
             head = head, target = target, head_ref = head_ref, target_ref = target_ref,
-            description = Data.text (answer, "description"), title = Data.text (answer, "title"), clone_url = https
+            description = Data.text (answer, "description"), title = Data.text (answer, "title"), clone_url = https,
+            open = state != "completed" && state != "abandoned"
         };
     }
 
@@ -153,23 +156,91 @@ public class Lookout.AzureDevOps : Object, Lookout.Host {
         return generator.to_data (null);
     }
 
-    /* A thread for the summary and one for each line. What got there is marked, so that trying again sends only the
-     * rest. */
-    public async void post (Review review) throws Error {
+    private static string thread_id (Json.Object answer) {
+        var id = Data.number (answer, "id");
+        return id > 0 ? id.to_string () : "";
+    }
+
+    /* Azure DevOps' numbers for a vote: approved, approved with suggestions and waiting for the author */
+    private static int vote_of (Choice choice) {
+        return choice == APPROVE ? 10 : choice == SUGGESTIONS ? 5 : choice == CHANGES ? -5 : 0;
+    }
+
+    /* A thread for the summary and one for each line, then the vote. What got there is marked, so that trying again
+     * sends only the rest. */
+    public async void post (Review review, Choice choice) throws Error {
         string token;
-        var at = "%s/pullRequests/%lld/threads?%s".printf (
-            yield repository (review.repo, out token), review.number, VERSION
-        );
+        var repository_at = yield repository (review.repo, out token);
+        var pull_at = "%s/pullRequests/%lld".printf (repository_at, review.number);
+        var at = "%s/threads?%s".printf (pull_at, VERSION);
         if (!review.summary_posted && review.summary.strip () != "") {
-            yield request (at, token, thread (review.summary, null), null);
+            review.summary_thread = thread_id (yield request (at, token, thread (review.summary, null), null));
             review.summary_posted = true;
+            if (review.summary_thread != "" && review.url != "") {
+                review.posted_url = "%s?discussionId=%s".printf (review.url, review.summary_thread);
+            }
         }
         foreach (unowned var comment in review.comments.data) {
-            if (comment.include && !comment.posted && comment.body.strip () != "") {
-                yield request (at, token, thread (comment.body, comment), null);
+            if (choice.with_comments () && comment.include && !comment.posted && comment.body.strip () != "") {
+                comment.thread = thread_id (yield request (at, token, thread (comment.body, comment), null));
                 comment.posted = true;
             }
         }
+        if (choice != COMMENT && !review.voted) {
+            var organization = devops + "/" + escape (review.repo.split ("/")[0]);
+            var connection = yield request (organization + "/_apis/connectionData", token, null, null);
+            var me = Data.text (Data.child (connection, "authenticatedUser"), "id");
+            if (me == "") {
+                throw new IOError.INVALID_DATA (_("Unexpected answer"));
+            }
+            yield request ("%s/reviewers/%s?%s".printf (pull_at, escape (me), VERSION), token,
+                           "{\"vote\":%d}".printf (vote_of (choice)), null, "PUT");
+            review.voted = true;
+        }
+    }
+
+    public async Discussion[] threads (string repo, int64 number) throws Error {
+        string token;
+        var at = "%s/pullRequests/%lld/threads?%s".printf (yield repository (repo, out token), number, VERSION);
+        var connection = yield request (devops + "/" + escape (repo.split ("/")[0]) + "/_apis/connectionData", token, null,
+                                        null);
+        var me = Data.text (Data.child (connection, "authenticatedUser"), "id");
+        Discussion[] result = {};
+        foreach (unowned var node in yield values (at, token, null)) {
+            var comments = Data.objects (Data.array (node, "comments"));
+            var id = thread_id (node);
+            if (id == "" || comments.length == 0 || Data.flag (node, "isDeleted")) {
+                continue;
+            }
+            var replies = new StringBuilder ();
+            for (var i = 1; i < comments.length; i++) {
+                // Not the system's own notes, such as of a vote
+                if (Data.text (comments[i], "commentType") != "system") {
+                    replies.append_printf ("%s: %s\n",
+                        Data.clean (Data.text (Data.child (comments[i], "author"), "displayName"), 60),
+                        Data.text (comments[i], "content"));
+                }
+            }
+            var path = Data.text (Data.child (node, "threadContext"), "filePath");
+            var status = Data.text (node, "status");
+            result += new Discussion () {
+                id = id, path = path.has_prefix ("/") ? path.substring (1) : path, body = Data.text (comments[0], "content"),
+                mine = me != "" && Data.text (Data.child (comments[0], "author"), "id") == me,
+                resolved = status != "" && status != "active" && status != "pending", replies = replies.str.strip ()
+            };
+        }
+        return result;
+    }
+
+    public async void resolve (string repo, int64 number, string thread) throws Error {
+        if (!Regex.match_simple ("^[0-9]+$", thread)) {
+            throw new IOError.INVALID_ARGUMENT ("Not a thread");
+        }
+        string token;
+        var at = "%s/pullRequests/%lld/threads/%s?%s".printf (
+            yield repository (repo, out token), number, thread, VERSION
+        );
+        yield request (at, token, "{\"status\":\"fixed\"}", null, "PATCH");
     }
 
     /* Which organizations each account reaches, through each of its tenants */
