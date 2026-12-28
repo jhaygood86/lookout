@@ -810,11 +810,11 @@ END
         host.given.head = "two";
         look ();
         look ();
-        assert_cmpstr (string.joinv (" ", moved), CompareOperator.EQ, "c:two");
+        assert_cmpstr (string.joinv (" ", moved), CompareOperator.EQ, "s:two c:two");
         host.given.open = false;
         look ();
         look ();
-        assert_cmpstr (string.joinv (" ", ended), CompareOperator.EQ, "c");
+        assert_cmpstr (string.joinv (" ", ended), CompareOperator.EQ, "s c");
         folder.remove ();
     }
 

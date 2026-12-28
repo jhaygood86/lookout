@@ -200,10 +200,10 @@ namespace Lookout {
         public string earlier_summary { get; set; default = ""; }
         public GenericArray<Earlier> earlier = new GenericArray<Earlier> ();
 
-        /* Posted without approval, so the person likely wants to hear of new commits */
+        /* Anything short of a plain approval leaves something to follow up, so new commits are told of */
         public bool watched () {
             return state == ReviewState.POSTED && !ended
-                && (choice == "" || choice == Choice.COMMENT.to_key () || choice == Choice.CHANGES.to_key ());
+                && choice != Choice.APPROVE.to_key ();
         }
 
         /* Commits have arrived since */
