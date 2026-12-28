@@ -24,6 +24,12 @@
   <url type="bugtracker">https://github.com/jhaygood86/lookout/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.1.0" date="2026-12-28">
+      <description>
+        <p>Review with AI: an agent reviews a pull request in the background, and you edit the review before it is
+          posted. Choose which agent Ask Agent uses.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-12-28">
       <description>
         <p>First release.</p>

@@ -14,6 +14,10 @@ public class Lookout.FollowingView : Gtk.Box {
     public signal void sign_in_requested (FollowGroup group);
     public signal void add_account_requested ();
     public signal void searched (string text);
+    public signal void instructions_requested (Followable row);
+
+    /* Whether this system can review in the background */
+    public bool can_review { get; set; default = false; }
 
     public Service service { get; construct; }
 
@@ -150,6 +154,16 @@ public class Lookout.FollowingView : Gtk.Box {
             };
             drop.notify["selected"].connect (() => account_chosen (item, (int) drop.selected));
             box.append (drop);
+        }
+
+        if (can_review) {
+            var instructions = new Gtk.Button.from_icon_name ("document-edit-symbolic") {
+                tooltip_text = _("Review instructions"),
+                valign = CENTER
+            };
+            instructions.add_css_class (Granite.STYLE_CLASS_FLAT);
+            instructions.clicked.connect (() => instructions_requested (item));
+            box.append (instructions);
         }
 
         if (item.repository) {

@@ -30,6 +30,7 @@ namespace Lookout {
         private HashTable<string, Checkout> checkouts = new HashTable<string, Checkout> (str_hash, str_equal);
         private HashTable<string, Route> routes = new HashTable<string, Route> (str_hash, str_equal);
         private HashTable<string, string> settings = new HashTable<string, string> (str_hash, str_equal);
+        private HashTable<string, Instructions.Level> levels = new HashTable<string, Instructions.Level> (str_hash, str_equal);
 
         public Store (string path) {
             Object (path: path);
@@ -63,6 +64,7 @@ namespace Lookout {
             checkouts.remove_all ();
             routes.remove_all ();
             settings.remove_all ();
+            levels.remove_all ();
             load ();
             changed ();
         }
@@ -187,6 +189,25 @@ namespace Lookout {
             save ();
         }
 
+        /* The instructions for everything are the same on both services */
+        private static string scope_key (Service service, string scope) {
+            return scope == "" ? "" : service.to_key () + ":" + fold (scope);
+        }
+
+        public Instructions.Level instructions (Service service, string scope) {
+            return levels[scope_key (service, scope)] ?? new Instructions.Level ();
+        }
+
+        public void set_instructions (Service service, string scope, Instructions.Level level) {
+            var key = scope_key (service, scope);
+            if (level.is_empty ()) {
+                levels.remove (key);
+            } else {
+                levels[key] = level;
+            }
+            save ();
+        }
+
         private void load () {
             string text;
             try {
@@ -225,6 +246,16 @@ namespace Lookout {
                         var entry = Data.object (node);
                         routes[name] = new Route () {
                             account = Data.text (entry, "account"), tenant = Data.text (entry, "tenant")
+                        };
+                    });
+                }
+                var told = Data.child (root, "instructions");
+                if (told != null) {
+                    told.foreach_member ((object, name, node) => {
+                        var entry = Data.object (node);
+                        levels[name] = new Instructions.Level () {
+                            text = Data.text (entry, "text"), replace = Data.flag (entry, "replace"),
+                            agent = Data.text (entry, "agent")
                         };
                     });
                 }
@@ -289,6 +320,16 @@ namespace Lookout {
                 builder.set_member_name (name).begin_object ();
                 builder.set_member_name ("account").add_string_value (route.account);
                 builder.set_member_name ("tenant").add_string_value (route.tenant);
+                builder.end_object ();
+            });
+            builder.end_object ();
+
+            builder.set_member_name ("instructions").begin_object ();
+            levels.foreach ((name, level) => {
+                builder.set_member_name (name).begin_object ();
+                builder.set_member_name ("text").add_string_value (level.text);
+                builder.set_member_name ("replace").add_boolean_value (level.replace);
+                builder.set_member_name ("agent").add_string_value (level.agent);
                 builder.end_object ();
             });
             builder.end_object ();

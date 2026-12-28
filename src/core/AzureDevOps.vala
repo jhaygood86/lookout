@@ -4,7 +4,7 @@
  */
 
 /* Azure DevOps, asked directly with a token of whichever account and tenant reach each organization. */
-public class Lookout.AzureDevOps : Object {
+public class Lookout.AzureDevOps : Object, Lookout.Host {
     private const string VERSION = "api-version=7.1";
 
     public AzureLogin login { get; construct; }
@@ -82,6 +82,94 @@ public class Lookout.AzureDevOps : Object {
     private async Json.Object[] values (string url, string token, Cancellable? cancellable) throws Error {
         var answer = yield request (url, token, null, cancellable);
         return Data.objects (Data.array (answer, "value"));
+    }
+
+    /* A token and the address of a repository "organization/project/name" */
+    private async string repository (string repo, out string token) throws Error {
+        var parts = repo.split ("/");
+        if (parts.length != 3 || !valid_organization (parts[0])) {
+            throw new IOError.INVALID_ARGUMENT ("Not a repository");
+        }
+        yield discover (false);
+        var reach = yield route (parts[0]);
+        if (reach == null) {
+            throw new IOError.PERMISSION_DENIED (_("No signed-in account reaches %s.").printf (parts[0]));
+        }
+        token = yield login.token (reach.account, reach.tenant, "ado", null);
+        return "%s/%s/%s/_apis/git/repositories/%s".printf (devops, escape (parts[0]), escape (parts[1]), escape (parts[2]));
+    }
+
+    public async Pull pull (string repo, int64 number) throws Error {
+        string token;
+        var at = yield repository (repo, out token);
+        var answer = yield request ("%s/pullrequests/%lld?%s".printf (at, number, VERSION), token, null, null);
+        var head = Data.text (Data.child (answer, "lastMergeSourceCommit"), "commitId");
+        var target = Data.text (Data.child (answer, "lastMergeTargetCommit"), "commitId");
+        var head_ref = Data.text (answer, "sourceRefName");
+        var target_ref = Data.text (answer, "targetRefName");
+        if (!Regex.match_simple ("^[0-9a-f]{40,64}$", head) || !Regex.match_simple ("^[0-9a-f]{40,64}$", target)
+            || !head_ref.has_prefix ("refs/") || !target_ref.has_prefix ("refs/") || ":" in head_ref || ":" in target_ref) {
+            throw new IOError.INVALID_DATA (_("Unexpected answer"));
+        }
+        string https, ssh;
+        Checkouts.addresses (AZURE, repo, out https, out ssh);
+        return new Pull () {
+            head = head, target = target, head_ref = head_ref, target_ref = target_ref,
+            description = Data.text (answer, "description"), title = Data.text (answer, "title"), clone_url = https
+        };
+    }
+
+    public async void authorize (Command git, string repo) throws Error {
+        string token;
+        yield repository (repo, out token);
+        git.setenv ("GIT_CONFIG_COUNT", "1");
+        git.setenv ("GIT_CONFIG_KEY_0", "http.https://dev.azure.com/.extraHeader");
+        git.setenv ("GIT_CONFIG_VALUE_0", "Authorization: Bearer " + token);
+    }
+
+    private static string thread (string content, Comment? comment) {
+        var builder = new Json.Builder ();
+        builder.begin_object ();
+        builder.set_member_name ("comments").begin_array ().begin_object ();
+        builder.set_member_name ("parentCommentId").add_int_value (0);
+        builder.set_member_name ("content").add_string_value (content);
+        builder.set_member_name ("commentType").add_int_value (1);
+        builder.end_object ().end_array ();
+        builder.set_member_name ("status").add_int_value (1);
+        if (comment != null) {
+            var side = comment.side == "LEFT" ? "leftFile" : "rightFile";
+            builder.set_member_name ("threadContext").begin_object ();
+            builder.set_member_name ("filePath").add_string_value ("/" + comment.path);
+            foreach (unowned var end in new string[] { "Start", "End" }) {
+                builder.set_member_name (side + end).begin_object ();
+                builder.set_member_name ("line").add_int_value (comment.line);
+                builder.set_member_name ("offset").add_int_value (1);
+                builder.end_object ();
+            }
+            builder.end_object ();
+        }
+        builder.end_object ();
+        var generator = new Json.Generator () { root = builder.get_root () };
+        return generator.to_data (null);
+    }
+
+    /* A thread for the summary and one for each line. What got there is marked, so that trying again sends only the
+     * rest. */
+    public async void post (Review review) throws Error {
+        string token;
+        var at = "%s/pullRequests/%lld/threads?%s".printf (
+            yield repository (review.repo, out token), review.number, VERSION
+        );
+        if (!review.summary_posted && review.summary.strip () != "") {
+            yield request (at, token, thread (review.summary, null), null);
+            review.summary_posted = true;
+        }
+        foreach (unowned var comment in review.comments.data) {
+            if (comment.include && !comment.posted && comment.body.strip () != "") {
+                yield request (at, token, thread (comment.body, comment), null);
+                comment.posted = true;
+            }
+        }
     }
 
     /* Which organizations each account reaches, through each of its tenants */

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<style-scheme id="lookout-dark" name="lookout-dark" version="1.0">
+  <style name="def:comment" foreground="#95a3ab" italic="true"/>
+  <style name="def:doc-comment-element" foreground="#95a3ab"/>
+  <style name="def:string" foreground="#9bdb4d"/>
+  <style name="def:keyword" foreground="#cd9ef7" bold="true"/>
+  <style name="def:statement" foreground="#cd9ef7"/>
+  <style name="def:type" foreground="#64baff"/>
+  <style name="def:constant" foreground="#ffa154"/>
+  <style name="def:number" foreground="#ffa154"/>
+  <style name="def:boolean" foreground="#ffa154"/>
+  <style name="def:function" foreground="#ff8c82"/>
+  <style name="def:preprocessor" foreground="#ff8c82"/>
+  <style name="def:builtin" foreground="#64baff"/>
+</style-scheme>

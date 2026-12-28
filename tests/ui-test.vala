@@ -130,6 +130,43 @@ namespace UiTest {
         assert_true (says (view, "Working"));
     }
 
+    void send_sheet_says_what_to_tell_and_whether_to_keep_it () {
+        AgentTasks.Agent[] agents = { new AgentTasks.Agent () { id = "codex", name = "Codex", runs_tasks = true } };
+        var sheet = new SendSheet ("Review", "octo/repo", agents, "", "From above",
+                                   new Instructions.Level () { text = "Saved", agent = "codex" });
+        assert_true (says (sheet, "From above"));
+
+        Instructions.Level? told = null;
+        var kept = false;
+        sheet.start_requested.connect ((agent, level, save) => {
+            assert_cmpstr (agent, CompareOperator.EQ, "codex");
+            told = level;
+            kept = save;
+        });
+        buttons (sheet, "Start Review")[0].clicked ();
+        assert_cmpstr (told.text, CompareOperator.EQ, "Saved");
+        assert_false (told.replace);
+        assert_false (kept);
+
+        var all = new GenericArray<Gtk.Widget> ();
+        each (sheet, all);
+        foreach (unowned var widget in all.data) {
+            var check = widget as Gtk.CheckButton;
+            if (check != null && check.label == "Replace them with my own") {
+                check.active = true;
+            } else if (widget is Gtk.Switch) {
+                ((Gtk.Switch) widget).active = true;
+            } else if (widget is Gtk.TextView) {
+                ((Gtk.TextView) widget).buffer.text = " Only this ";
+            }
+        }
+        buttons (sheet, "Start Review")[0].clicked ();
+        assert_cmpstr (told.text, CompareOperator.EQ, "Only this");
+        assert_true (told.replace);
+        assert_cmpstr (told.agent, CompareOperator.EQ, "codex");
+        assert_true (kept);
+    }
+
     public int main (string[] args) {
         if (!Gtk.init_check ()) {
             print ("1..0 # SKIP no display\n");
@@ -140,6 +177,7 @@ namespace UiTest {
         GLib.Test.add_func ("/popover/rows", popover_offers_what_a_row_allows);
         GLib.Test.add_func ("/popover/empty", popover_says_why_it_is_empty);
         GLib.Test.add_func ("/following/choices", following_list_reports_choices);
+        GLib.Test.add_func ("/review/send-sheet", send_sheet_says_what_to_tell_and_whether_to_keep_it);
         return GLib.Test.run ();
     }
 }

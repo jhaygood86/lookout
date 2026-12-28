@@ -11,6 +11,8 @@ public class Lookout.Indicator : Wingpanel.Indicator {
     private Gtk.Label count;
     private Gtk.Box dot;
     private PopoverView? view = null;
+    private Reviews reviews = new Reviews (Paths.reviews ());
+    private bool can_review = false;
 
     private Xdp.Portal portal = new Xdp.Portal ();
     /* What clicking each notification opens */
@@ -40,8 +42,27 @@ public class Lookout.Indicator : Wingpanel.Indicator {
             }
         });
 
+        reviews.watch ();
+        reviews.changed.connect (() => {
+            if (view != null) {
+                view.show_reviews (reviews.all, can_review);
+            }
+        });
+        find_reviewing.begin ();
+
         show_or_hide ();
         watcher.start ();
+    }
+
+    private async void find_reviewing () {
+        try {
+            can_review = yield new AgentTasks (yield Bus.get (BusType.SESSION)).available ();
+        } catch (Error e) {
+            debug ("%s", e.message);
+        }
+        if (view != null) {
+            view.show_reviews (reviews.all, can_review);
+        }
     }
 
     private void show_or_hide () {
@@ -96,6 +117,16 @@ public class Lookout.Indicator : Wingpanel.Indicator {
                 close ();
                 Actions.run ({ Paths.ID, "--following=" + watcher.service.to_key () });
             });
+            view.review_requested.connect ((item) => {
+                close ();
+                Actions.run ({ Paths.ID, "--review=" + item.url });
+            });
+            view.review_opened.connect ((review) => {
+                close ();
+                Actions.run ({ Paths.ID, "--reviews=" + review.id });
+            });
+            view.review_stopped.connect ((review) => Actions.run ({ Paths.ID, "--stop-review=" + review.id }));
+            view.show_reviews (reviews.all, can_review);
             view.show_snapshot (watcher.snapshot);
         }
         return view;

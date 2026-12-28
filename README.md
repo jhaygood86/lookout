@@ -16,6 +16,21 @@ organization or repository on GitHub; an organization, project or repository on 
 - **Ask Agent** appears for repositories you have told Lookout where you checked out (or had it check out). It opens
   your coding agent there in a terminal, which shows you the message and asks before starting.
 
+## Reviews
+
+On a newer Oculus Desktop, **Review with AI** on a pull request sends it to Claude Code, Codex or Antigravity to review
+in the background. The desktop asks before Lookout may do this.
+
+The agent gets a private copy in a sandbox: your checkout is not written to, and agent instruction files come from the
+branch being merged into, not from the pull request. It may build and test the code, so **the pull request's code runs
+on your computer**, inside the sandbox. It can reach the internet, but not this computer or your local network. It
+could send anything inside the sandbox to the internet, including the source and the agent's own sign-in.
+
+Nothing is posted until you press **Post Review**. You can change the summary and each line comment first, leave
+comments out and add your own. Instructions for the reviewer can be set for everything, an owner or organization, a
+project or a repository. Each level shows what it inherits, and adds to it or replaces it. When you send a pull
+request you can change the repository's instructions for that review alone, or save them.
+
 ## What it downloads and reads
 
 - The GitHub CLI from its GitHub releases, checked against their checksums, and the Azure CLI (about 750 MB) from

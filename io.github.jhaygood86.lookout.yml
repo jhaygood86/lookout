@@ -15,6 +15,8 @@ finish-args:
   # gh keeps its token in your keyring
   - --talk-name=org.freedesktop.secrets
   - --talk-name=com.oculusdesktop.PanelIndicators
+  # Background reviews are done by the desktop's agent task service, which asks before the first
+  - --talk-name=com.oculusdesktop.AgentTasks
   # Fedora's git, which the build adds under /app
   - --env=GIT_EXEC_PATH=/app/libexec/git-core
   - --env=GIT_TEMPLATE_DIR=/app/share/git-core/templates

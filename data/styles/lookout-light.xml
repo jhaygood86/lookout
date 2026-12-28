@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<style-scheme id="lookout-light" name="lookout-light" version="1.0">
+  <style name="def:comment" foreground="#667885" italic="true"/>
+  <style name="def:doc-comment-element" foreground="#667885"/>
+  <style name="def:string" foreground="#3a7d00"/>
+  <style name="def:keyword" foreground="#7a36b1" bold="true"/>
+  <style name="def:statement" foreground="#7a36b1"/>
+  <style name="def:type" foreground="#0d52bf"/>
+  <style name="def:constant" foreground="#b04600"/>
+  <style name="def:number" foreground="#b04600"/>
+  <style name="def:boolean" foreground="#b04600"/>
+  <style name="def:function" foreground="#a62100"/>
+  <style name="def:preprocessor" foreground="#a62100"/>
+  <style name="def:builtin" foreground="#0d52bf"/>
+</style-scheme>

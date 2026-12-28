@@ -23,6 +23,10 @@ namespace Lookout.Paths {
         return Path.build_filename (Environment.get_user_data_dir (), "lookout", "state-%s.json".printf (service.to_key ()));
     }
 
+    public string reviews () {
+        return Path.build_filename (Environment.get_user_data_dir (), "lookout", "reviews.json");
+    }
+
     public string tools () {
         return Path.build_filename (Environment.get_user_data_dir (), "lookout", "tools");
     }

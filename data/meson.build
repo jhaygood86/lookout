@@ -10,5 +10,9 @@ install_data('icons/symbolic/lookout-github-symbolic.svg', 'icons/symbolic/looko
     install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'symbolic' / 'apps')
 
 install_data(app_id + '.desktop', install_dir: get_option('datadir') / 'applications')
+# Clicking a notification starts the app again when it has gone
+configure_file(input: app_id + '.service.in', output: app_id + '.service',
+    configuration: {'bindir': get_option('prefix') / get_option('bindir')},
+    install_dir: get_option('datadir') / 'dbus-1' / 'services')
 install_data(app_id + '.metainfo.xml', install_dir: get_option('datadir') / 'metainfo')
 install_data('policy.ini', install_dir: get_option('datadir') / 'oculus-service')

@@ -33,10 +33,12 @@ namespace Lookout.Agent {
         return text.str;
     }
 
-    public string uri (string directory, string remote, string prompt) {
-        return "oculus-agent://ask?dir=%s&repo=%s&prompt=%s".printf (
+    /* @agent is empty for the person's default agent */
+    public string uri (string directory, string remote, string prompt, string agent = "") {
+        var link = "oculus-agent://ask?dir=%s&repo=%s&prompt=%s".printf (
             Uri.escape_string (directory, null, false), Uri.escape_string (remote, null, false),
             Uri.escape_string (prompt, null, false)
         );
+        return agent == "" ? link : link + "&agent=" + Uri.escape_string (agent, null, false);
     }
 }

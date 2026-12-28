@@ -17,6 +17,12 @@ public abstract class Lookout.ServicePage : Gtk.Box {
 
     private GenericArray<FollowGroup> groups = new GenericArray<FollowGroup> ();
     private bool loaded = false;
+    private Gtk.Box agent_settings = new Gtk.Box (VERTICAL, 6) {
+        visible = false, margin_start = 12, margin_end = 12, margin_top = 9
+    };
+    private Gtk.DropDown ask_drop = new Gtk.DropDown.from_strings ({}) { valign = CENTER };
+    private AgentTasks.Agent[] agents = {};
+    private bool filling = false;
 
     /* Makes sure the service's tool is there */
     protected abstract async void prepare () throws Error;
@@ -58,6 +64,19 @@ public abstract class Lookout.ServicePage : Gtk.Box {
         header.append (toggle);
         append (header);
 
+        var ask = new Gtk.Box (HORIZONTAL, 12);
+        ask.append (new Gtk.Label (_("Ask Agent uses")) { xalign = 0, hexpand = true });
+        ask_drop.update_property (Gtk.AccessibleProperty.LABEL, _("Ask Agent uses"), -1);
+        ask.append (ask_drop);
+        var everything = new Gtk.Box (HORIZONTAL, 12);
+        everything.append (new Gtk.Label (_("Review instructions for everything")) { xalign = 0, hexpand = true });
+        var edit = new Gtk.Button.with_label (_("Edit…"));
+        edit.clicked.connect (() => edit_instructions (""));
+        everything.append (edit);
+        agent_settings.append (ask);
+        agent_settings.append (everything);
+        append (agent_settings);
+
         view = new FollowingView (service) { vexpand = true };
         append (view);
 
@@ -69,6 +88,12 @@ public abstract class Lookout.ServicePage : Gtk.Box {
             }
         });
 
+        view.instructions_requested.connect ((row) => edit_instructions (row.key));
+        ask_drop.notify["selected"].connect (() => {
+            if (!filling && ask_drop.selected <= agents.length) {
+                following.set_setting ("ask-agent", ask_drop.selected == 0 ? "" : agents[ask_drop.selected - 1].id);
+            }
+        });
         view.follow_changed.connect ((row, on) => {
             row.following = on;
             following.set_following (service, row.key, on);
@@ -87,6 +112,43 @@ public abstract class Lookout.ServicePage : Gtk.Box {
                 Actions.open_folder (checkout.access_path);
             }
         });
+    }
+
+    /* Shows what needs Oculus Desktop's agent service, once it is known to be there */
+    public void set_agents (AgentTasks.Agent[] available) {
+        agents = available;
+        filling = true;
+        string[] names = { _("System default") };
+        uint selected = 0;
+        var chosen = following.setting ("ask-agent");
+        for (var i = 0; i < agents.length; i++) {
+            names += agents[i].name;
+            if (agents[i].id == chosen) {
+                selected = i + 1;
+            }
+        }
+        ask_drop.model = new Gtk.StringList (names);
+        ask_drop.selected = selected;
+        filling = false;
+        agent_settings.visible = true;
+        view.can_review = true;
+        view.show_groups (groups);
+    }
+
+    private void edit_instructions (string scope) {
+        var window = new Gtk.Window () {
+            title = "Lookout", default_width = 460, modal = true, transient_for = (Gtk.Window) get_root ()
+        };
+        string above, agent;
+        Instructions.inherited (following, service, scope, out above, out agent);
+        var editor = new InstructionsEditor (scope, above, following.instructions (service, scope), agents);
+        editor.cancelled.connect (() => window.destroy ());
+        editor.save_requested.connect ((level) => {
+            following.set_instructions (service, scope, level);
+            window.destroy ();
+        });
+        FlatWindow.cover (window, editor);
+        window.present ();
     }
 
     /* Loads once, when the tab is first seen and its service is on */

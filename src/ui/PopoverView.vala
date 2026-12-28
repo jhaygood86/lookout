@@ -15,6 +15,9 @@ public class Lookout.PopoverView : Gtk.Box {
     public signal void ask_requested (Item item);
     public signal void refresh_requested ();
     public signal void following_requested ();
+    public signal void review_requested (Item item);
+    public signal void review_opened (Review review);
+    public signal void review_stopped (Review review);
 
     /* Whether an item's repository has a checkout, which is when Ask Agent is offered */
     public delegate bool HasCheckout (string repo);
@@ -24,6 +27,9 @@ public class Lookout.PopoverView : Gtk.Box {
     private Gtk.Box body;
     private bool[] expanded = new bool[Section.REPOSITORIES + 1];
     private Snapshot? shown = null;
+    private GenericArray<Review> reviews = new GenericArray<Review> ();
+    /* Whether this system can review in the background */
+    private bool can_review = false;
 
     public PopoverView (Service service, owned HasCheckout has_checkout) {
         Object (service: service, orientation: Gtk.Orientation.VERTICAL, spacing: 0);
@@ -75,6 +81,19 @@ public class Lookout.PopoverView : Gtk.Box {
         append (following);
     }
 
+    public void show_reviews (GenericArray<Review> all, bool available) {
+        can_review = available;
+        reviews = new GenericArray<Review> ();
+        foreach (unowned var review in all.data) {
+            if (review.service == service && review.state != ReviewState.POSTED) {
+                reviews.add (review);
+            }
+        }
+        if (shown != null) {
+            show_snapshot (shown);
+        }
+    }
+
     public void show_snapshot (Snapshot snapshot) {
         shown = snapshot;
 
@@ -93,6 +112,10 @@ public class Lookout.PopoverView : Gtk.Box {
         }
 
         var empty = true;
+        if (reviews.length > 0) {
+            add_reviews ();
+            empty = false;
+        }
         for (int s = Section.ATTENTION; s <= Section.REPOSITORIES; s++) {
             var section = (Section) s;
             if (snapshot.items (section).length > 0) {
@@ -108,6 +131,42 @@ public class Lookout.PopoverView : Gtk.Box {
 
         if (empty) {
             body.append (message_row (_("Nothing to show. Follow something to see it here."), Status.READY));
+        }
+    }
+
+    private void add_reviews () {
+        var heading = new Gtk.Box (HORIZONTAL, 6) {
+            margin_start = 3,
+            margin_end = 9,
+            margin_top = 9
+        };
+        heading.append (new Granite.HeaderLabel (_("AI Reviews")) { hexpand = true });
+        body.append (heading);
+        for (var i = 0; i < reviews.length && i < ROWS_SHOWN; i++) {
+            var review = reviews[i];
+            var words = new Gtk.Box (VERTICAL, 0) { hexpand = true };
+            words.append (new Gtk.Label (review.title != "" ? review.title : review.repo) {
+                xalign = 0, ellipsize = END, max_width_chars = 34
+            });
+            var subtitle = new Gtk.Label (
+                "%s #%lld · %s".printf (review.repo, review.number, ReviewViews.state_text (review))
+            ) { xalign = 0, ellipsize = END, max_width_chars = 40 };
+            subtitle.add_css_class (Granite.CssClass.DIM);
+            subtitle.add_css_class (Granite.CssClass.SMALL);
+            words.append (subtitle);
+            var content = new Gtk.Box (HORIZONTAL, 9);
+            content.append (new Gtk.Image.from_icon_name (ReviewViews.state_icon (review.state)) { valign = CENTER });
+            content.append (words);
+            var open = new Gtk.Button () { child = content, hexpand = true };
+            open.add_css_class (Granite.STYLE_CLASS_FLAT);
+            open.add_css_class (Granite.STYLE_CLASS_MENUITEM);
+            open.clicked.connect (() => review_opened (review));
+            var box = new Gtk.Box (HORIZONTAL, 0) { margin_start = 3, margin_end = 6 };
+            box.append (open);
+            if (review.state.working ()) {
+                box.append (action ("process-stop-symbolic", _("Stop"), () => review_stopped (review)));
+            }
+            body.append (box);
         }
     }
 
@@ -162,7 +221,7 @@ public class Lookout.PopoverView : Gtk.Box {
 
         var most = expanded[section] ? ROWS_MOST : ROWS_SHOWN;
         for (var i = 0; i < items.length && i < most; i++) {
-            body.append (row (items[i]));
+            body.append (row (items[i], section == ATTENTION || section == PULLS));
         }
 
         if (items.length > ROWS_SHOWN) {
@@ -183,7 +242,7 @@ public class Lookout.PopoverView : Gtk.Box {
         }
     }
 
-    private Gtk.Widget row (Item item) {
+    private Gtk.Widget row (Item item, bool reviewable) {
         var icon = new Gtk.Image.from_icon_name (item.state.icon_name ()) {
             valign = CENTER
         };
@@ -237,6 +296,9 @@ public class Lookout.PopoverView : Gtk.Box {
 
         if (item.repo != "" && has_checkout (item.repo)) {
             box.append (action ("ai-ask-symbolic", _("Ask Agent"), () => ask_requested (item)));
+        }
+        if (reviewable && can_review && pull_number (item.url) > 0) {
+            box.append (action ("edit-find-symbolic", _("Review with AI"), () => review_requested (item)));
         }
         if (item.markable) {
             box.append (action ("object-select-symbolic", _("Mark as read"), () => mark_read_requested (item)));

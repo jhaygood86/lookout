@@ -4,7 +4,7 @@
  */
 
 /* GitHub, asked through gh with the person's own login. */
-public class Lookout.GitHub : Object {
+public class Lookout.GitHub : Object, Lookout.Host {
     private const int REPOS_PER_OWNER = 15;
     private const int AT_ONCE = 4;
     private const string FIELDS =
@@ -12,6 +12,7 @@ public class Lookout.GitHub : Object {
 
     public string program { get; set; }
     private Command command = new Command ();
+    private string config_folder;
     public Store following { get; construct; }
     public Store state { get; construct; }
 
@@ -20,7 +21,8 @@ public class Lookout.GitHub : Object {
 
     public GitHub (string program, Store following, Store state, string? config = null) {
         Object (program: program, following: following, state: state);
-        command.setenv ("GH_CONFIG_DIR", config ?? Path.build_filename (Environment.get_home_dir (), ".config", "gh"));
+        config_folder = config ?? Path.build_filename (Environment.get_home_dir (), ".config", "gh");
+        command.setenv ("GH_CONFIG_DIR", config_folder);
         command.setenv ("GH_HOST", "github.com");
         command.setenv ("GH_NO_UPDATE_NOTIFIER", "1");
         command.setenv ("GH_PROMPT_DISABLED", "1");
@@ -407,6 +409,67 @@ public class Lookout.GitHub : Object {
             throw new IOError.INVALID_ARGUMENT ("Not a notification");
         }
         yield command.run ({ program, "api", "--method", "PATCH", "/notifications/threads/" + thread }, null, cancellable);
+    }
+
+    private static bool valid_commit (string sha) {
+        return Regex.match_simple ("^[0-9a-f]{40,64}$", sha);
+    }
+
+    public async Pull pull (string repo, int64 number) throws Error {
+        if (!valid_repo (repo) || number <= 0) {
+            throw new IOError.INVALID_ARGUMENT ("Not a pull request");
+        }
+        var answer = Data.object (yield api ({ "/repos/%s/pulls/%lld".printf (repo, number) }, null));
+        var head = Data.text (Data.child (answer, "head"), "sha");
+        var target = Data.text (Data.child (answer, "base"), "sha");
+        var branch = Data.text (Data.child (answer, "base"), "ref");
+        if (!valid_commit (head) || !valid_commit (target) || branch == "" || ":" in branch) {
+            throw new IOError.INVALID_DATA (_("Unexpected answer"));
+        }
+        return new Pull () {
+            head = head, target = target, head_ref = "refs/pull/%lld/head".printf (number),
+            target_ref = "refs/heads/" + branch, description = Data.text (answer, "body"), title = Data.text (answer, "title"),
+            clone_url = "https://github.com/%s.git".printf (repo)
+        };
+    }
+
+    public async void authorize (Command git, string repo) throws Error {
+        // git asks gh, which has the sign-in; the token is never in a file or an argument
+        git.setenv ("GH_CONFIG_DIR", config_folder);
+        git.setenv ("GIT_CONFIG_COUNT", "1");
+        git.setenv ("GIT_CONFIG_KEY_0", "credential.helper");
+        git.setenv ("GIT_CONFIG_VALUE_0", "!'%s' auth git-credential".printf (program.replace ("'", "'\\''")));
+    }
+
+    /* One request, so that it is all posted or none of it */
+    public async void post (Review review) throws Error {
+        var builder = new Json.Builder ();
+        builder.begin_object ();
+        builder.set_member_name ("event").add_string_value ("COMMENT");
+        builder.set_member_name ("commit_id").add_string_value (review.head);
+        builder.set_member_name ("body").add_string_value (review.summary);
+        builder.set_member_name ("comments").begin_array ();
+        foreach (unowned var comment in review.comments.data) {
+            if (!comment.include || comment.body.strip () == "") {
+                continue;
+            }
+            builder.begin_object ();
+            builder.set_member_name ("path").add_string_value (comment.path);
+            builder.set_member_name ("line").add_int_value (comment.line);
+            builder.set_member_name ("side").add_string_value (comment.side);
+            builder.set_member_name ("body").add_string_value (comment.body);
+            builder.end_object ();
+        }
+        builder.end_array ().end_object ();
+        var generator = new Json.Generator () { root = builder.get_root () };
+        yield command.run (
+            { program, "api", "--method", "POST", "/repos/%s/pulls/%lld/reviews".printf (review.repo, review.number),
+              "--input", "-" }, generator.to_data (null)
+        );
+        review.summary_posted = true;
+        foreach (unowned var comment in review.comments.data) {
+            comment.posted = comment.include;
+        }
     }
 
     /* What the Following window offers: the person, their organizations and recently pushed repositories */

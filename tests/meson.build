@@ -1,4 +1,4 @@
-foreach name : ['core', 'github', 'azure', 'tools']
+foreach name : ['core', 'github', 'azure', 'tools', 'review']
     test(name,
         executable(name + '-test', name.to_lower() + '-test.vala', 'Fixtures.vala',
             dependencies: core_dep, vala_args: vala_args),

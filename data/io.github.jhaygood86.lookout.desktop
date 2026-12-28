@@ -9,3 +9,4 @@ Icon=io.github.jhaygood86.lookout
 Terminal=false
 Categories=GTK;Development;
 StartupNotify=true
+DBusActivatable=true

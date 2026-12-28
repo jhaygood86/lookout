@@ -150,7 +150,7 @@ public abstract class Lookout.Watcher : Object {
         if (about.length == 0) {
             about = { item };
         }
-        return Agent.uri (directory, remote, Agent.prompt (service, item.repo, about));
+        return Agent.uri (directory, remote, Agent.prompt (service, item.repo, about), following.setting ("ask-agent"));
     }
 }
 

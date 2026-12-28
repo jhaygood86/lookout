@@ -81,8 +81,48 @@ namespace Lookout.Preview {
         return groups;
     }
 
+    private GenericArray<Review> reviews () {
+        var all = new GenericArray<Review> ();
+        all.add (new Review () {
+            repo = "octo/pdfkit", number = 212, title = "Add font fallback", state = ReviewState.READY,
+            summary = "The fallback works, but a missing font now costs a disk scan on every page.\n\nBuilt it and ran the tests: 41 passed."
+        });
+        all.add (new Review () { repo = "octo/vault", number = 41, title = "Bump dependencies", state = ReviewState.RUNNING });
+        all.add (new Review () {
+            repo = "octo/reports", number = 9, title = "Export as CSV", state = ReviewState.FAILED, message = "It ran out of time."
+        });
+        all.add (new Review () { repo = "octo/toolbox", number = 7, title = "Port to GTK 4", state = ReviewState.POSTED });
+        all[0].comments.add (new Comment () {
+            path = "src/fonts.c", line = 88, body = "This scans the font folders again for every page. Keep the result.",
+            context = " for (i = 0; i < pages; i++) {\n+    font = find_fallback (name);\n     draw (page, font);"
+        });
+        all[0].comments.add (new Comment () {
+            path = "src/fonts.c", line = 40, side = "LEFT", include = false,
+            body = "Removing this check lets an empty name through.", context = "-    if (name == NULL || *name == 0)"
+        });
+        return all;
+    }
+
+    private void link (Snapshot snapshot) {
+        foreach (var section in new Section[] { Section.ATTENTION, Section.PULLS }) {
+            foreach (unowned var item in snapshot.items (section).data) {
+                if (item.title.has_prefix ("Review:") || section == Section.PULLS) {
+                    item.url = snapshot.service == Service.GITHUB
+                        ? "https://github.com/octo/pdfkit/pull/212"
+                        : "https://dev.azure.com/contoso/Platform/_git/web-service/pullrequest/57";
+                }
+            }
+        }
+    }
+
     private Gtk.Widget popover (Snapshot snapshot) {
+        link (snapshot);
         var view = new PopoverView (snapshot.service, (repo) => repo != "");
+        if (snapshot.service == Service.GITHUB) {
+            view.show_reviews (reviews (), true);
+        } else {
+            view.show_reviews (new GenericArray<Review> (), true);
+        }
         view.show_snapshot (snapshot);
         return view;
     }
@@ -92,8 +132,16 @@ namespace Lookout.Preview {
             width_request = 520,
             height_request = 520
         };
+        view.can_review = true;
         view.show_groups (groups (service));
         return view;
+    }
+
+    private AgentTasks.Agent[] agents () {
+        return {
+            new AgentTasks.Agent () { id = "claude", name = "Claude Code", runs_tasks = true, is_default = true },
+            new AgentTasks.Agent () { id = "codex", name = "Codex", runs_tasks = true }
+        };
     }
 
     private Gtk.Widget icons () {
@@ -119,7 +167,7 @@ namespace Lookout.Preview {
     }
 
     /* The app's window as it is, its GitHub tab fed by a stand-in for gh */
-    private Gtk.Window app_window (Service shown) {
+    private Gtk.Window app_window (Service shown, bool on_reviews = false) {
         var work = "";
         try {
             work = DirUtils.make_tmp ("lookout-preview-XXXXXX");
@@ -148,6 +196,12 @@ esac
         foreach (var page in pages) {
             stack.add_titled (page, page.service.to_key (), page.service.title ());
         }
+        var list = new ReviewList ();
+        list.show_reviews (reviews ());
+        stack.add_titled (list, "reviews", "Reviews");
+        foreach (var page in pages) {
+            page.set_agents (agents ());
+        }
         stack.visible_child_name = shown.to_key ();
         var window = new Gtk.Window () {
             title = "Lookout",
@@ -156,6 +210,15 @@ esac
         };
         FlatWindow.fill (window, stack);
         ((ServicePage) stack.visible_child).show_first ();
+        if (on_reviews) {
+            stack.visible_child = list;
+        }
+        return window;
+    }
+
+    private Gtk.Window dialog (Gtk.Widget content, int width, int height = -1) {
+        var window = new Gtk.Window () { title = "Lookout", default_width = width, default_height = height };
+        FlatWindow.cover (window, content);
         return window;
     }
 
@@ -163,9 +226,9 @@ esac
         DirUtils.create_with_parents (directory, 0755);
         string[] names = { "popover-github", "popover-azure", "following-github", "following-azure", "icons",
                            "window-github", "window-azure",
-                           "popover-graph" };
+                           "popover-graph", "send-sheet", "review-list", "review-editor", "instructions" };
         foreach (unowned var name in names) {
-            Gtk.Widget child;
+            Gtk.Widget? child = null;
             if (name == "popover-github") {
                 child = popover (github ());
             } else if (name == "popover-graph") {
@@ -181,7 +244,7 @@ esac
                 child = following (GITHUB);
             } else if (name == "following-azure") {
                 child = following (AZURE);
-            } else {
+            } else if (name == "icons") {
                 child = icons ();
             }
 
@@ -200,6 +263,19 @@ esac
                 bubble.set_parent (anchor);
             } else if (name.has_prefix ("window-")) {
                 window = app_window (name == "window-github" ? Service.GITHUB : Service.AZURE);
+            } else if (name == "review-list") {
+                window = app_window (GITHUB, true);
+            } else if (name == "send-sheet") {
+                var level = new Instructions.Level () { text = "Run meson test, and check the font fallbacks." };
+                window = dialog (new SendSheet ("Review octo/pdfkit #212 with AI", "octo/pdfkit", agents (), "",
+                                                "Check error handling and that new behavior has tests.", level), 460);
+            } else if (name == "review-editor") {
+                var editor = new ReviewEditor (reviews ()[0], "+++ b/src/fonts.c\n@@ -40,1 +88,1 @@\n-a\n+b\n");
+                window = dialog (editor, 640, 720);
+            } else if (name == "instructions") {
+                var level = new Instructions.Level () { text = "Run meson test." };
+                window = dialog (new InstructionsEditor ("octo/pdfkit", "Check error handling and that new behavior has tests.",
+                                                         level, agents ()), 460);
             } else {
                 window = new Gtk.Window () { child = child, decorated = false, resizable = false };
             }

@@ -66,6 +66,10 @@ namespace Test_ {
         private HashTable<string, Answer> answers = new HashTable<string, Answer> (str_hash, str_equal);
         public GenericArray<string> asked = new GenericArray<string> ();
         public GenericArray<string> tokens = new GenericArray<string> ();
+        /* What was sent with each POST */
+        public GenericArray<string> bodies = new GenericArray<string> ();
+        /* Refuses POSTs from this one on, counting from nought; negative to take them all */
+        public int refuse_posts_from = -1;
         public string agent = "";
         private Soup.Server server = new Soup.Server ("server-header", "test");
 
@@ -78,6 +82,16 @@ namespace Test_ {
                 var authorization = message.get_request_headers ().get_one ("Authorization");
                 if (authorization != null) {
                     tokens.add (authorization);
+                }
+                if (message.get_method () == "POST") {
+                    var sent = new StringBuilder ();
+                    var body = message.get_request_body ().flatten ();
+                    sent.append_len ((string) body.get_data (), (ssize_t) body.get_size ());
+                    if (refuse_posts_from >= 0 && bodies.length >= refuse_posts_from) {
+                        message.set_status (500, null);
+                        return;
+                    }
+                    bodies.add (sent.str);
                 }
                 var answer = answers[full] ?? answers[path];
                 if (answer == null) {
