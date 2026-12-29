@@ -22,6 +22,7 @@ public abstract class Lookout.ServicePage : Gtk.Box {
     };
     private Gtk.DropDown ask_drop = new Gtk.DropDown.from_strings ({}) { valign = CENTER };
     private AgentTasks.Agent[] agents = {};
+    private AgentTasks? tasks = null;
     private bool filling = false;
 
     /* Makes sure the service's tool is there */
@@ -115,7 +116,8 @@ public abstract class Lookout.ServicePage : Gtk.Box {
     }
 
     /* Shows what needs Oculus Desktop's agent service, once it is known to be there */
-    public void set_agents (AgentTasks.Agent[] available) {
+    public void set_agents (AgentTasks.Agent[] available, AgentTasks? service_of_tasks = null) {
+        tasks = service_of_tasks;
         agents = available;
         filling = true;
         string[] names = { _("System default") };
@@ -139,9 +141,13 @@ public abstract class Lookout.ServicePage : Gtk.Box {
         var window = new Gtk.Window () {
             title = "Lookout", default_width = 460, modal = true, transient_for = (Gtk.Window) get_root ()
         };
-        string above, agent;
-        Instructions.inherited (following, service, scope, out above, out agent);
+        string above, agent, model;
+        Instructions.inherited (following, service, scope, out above, out agent, out model);
         var editor = new InstructionsEditor (scope, above, following.instructions (service, scope), agents);
+        if (tasks != null) {
+            ModelLoader.connect_to (editor.models, tasks);
+            editor.ask_models ();
+        }
         editor.cancelled.connect (() => window.destroy ());
         editor.save_requested.connect ((level) => {
             following.set_instructions (service, scope, level);

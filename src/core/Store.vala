@@ -255,7 +255,8 @@ namespace Lookout {
                         var entry = Data.object (node);
                         levels[name] = new Instructions.Level () {
                             text = Data.text (entry, "text"), replace = Data.flag (entry, "replace"),
-                            agent = Data.text (entry, "agent")
+                            agent = Data.text (entry, "agent"),
+                            model = Data.text (entry, "model")
                         };
                     });
                 }
@@ -330,6 +331,7 @@ namespace Lookout {
                 builder.set_member_name ("text").add_string_value (level.text);
                 builder.set_member_name ("replace").add_boolean_value (level.replace);
                 builder.set_member_name ("agent").add_string_value (level.agent);
+                builder.set_member_name ("model").add_string_value (level.model);
                 builder.end_object ();
             });
             builder.end_object ();

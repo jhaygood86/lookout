@@ -191,6 +191,40 @@ namespace UiTest {
         assert_true (kept);
     }
 
+    void send_sheet_offers_the_agents_models () {
+        AgentTasks.Agent[] agents = { new AgentTasks.Agent () { id = "codex", name = "Codex", runs_tasks = true } };
+        var sheet = new SendSheet ("Review", "octo/repo", agents, "codex", "", new Instructions.Level (), false, "cloud:big");
+        var asked = "";
+        sheet.models.wanted.connect ((agent) => asked = agent);
+        sheet.ask_models ();
+        assert_cmpstr (asked, CompareOperator.EQ, "codex");
+        // Until the models are known there is nothing to choose, and what was saved stands
+        assert_false (sheet.models.visible);
+        assert_cmpstr (sheet.models.model, CompareOperator.EQ, "cloud:big");
+
+        sheet.models.set_models ("codex", {
+            new AgentTasks.Model () { id = "cloud:big", name = "Big", group = "cloud" },
+            new AgentTasks.Model () { id = "local:small", name = "Small", group = "local" }
+        }, "local:small");
+        assert_true (sheet.models.visible);
+        var all = new GenericArray<Gtk.Widget> ();
+        each (sheet.models, all);
+        Gtk.DropDown? drop = null;
+        foreach (unowned var widget in all.data) {
+            drop = drop ?? widget as Gtk.DropDown;
+        }
+        assert_cmpstr (((AgentTasks.Model) drop.model.get_item (0)).name, CompareOperator.EQ, "Default (Small)");
+        assert_cmpuint (drop.selected, CompareOperator.EQ, 1);
+        drop.selected = 2;
+        assert_cmpstr (sheet.models.model, CompareOperator.EQ, "local:small");
+
+        // An answer for an agent that is no longer chosen is dropped
+        sheet.models.show_agent ("claude");
+        sheet.models.set_models ("codex", { new AgentTasks.Model () { id = "cloud:big" } }, "");
+        assert_false (sheet.models.visible);
+        assert_cmpstr (sheet.models.model, CompareOperator.EQ, "");
+    }
+
     void popover_offers_a_re_review_and_the_posted_page () {
         var view = new PopoverView (Service.GITHUB, (repo) => false);
         var reviews = new GenericArray<Review> ();
@@ -247,6 +281,7 @@ namespace UiTest {
         GLib.Test.add_func ("/review/send-sheet", send_sheet_says_what_to_tell_and_whether_to_keep_it);
         GLib.Test.add_func ("/popover/re-review", popover_offers_a_re_review_and_the_posted_page);
         GLib.Test.add_func ("/review/re-review-sheet", send_sheet_asks_which_kind_of_re_review);
+        GLib.Test.add_func ("/review/send-sheet-models", send_sheet_offers_the_agents_models);
         return GLib.Test.run ();
     }
 }

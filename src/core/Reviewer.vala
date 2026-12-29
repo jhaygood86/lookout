@@ -337,7 +337,8 @@ namespace Lookout {
                 }
                 review.task = yield tasks.run (
                     _("Review of %s #%lld").printf (review.repo, review.number),
-                    ReviewText.prompt (review, pull.description, true), folder (review), review.agent, true
+                    ReviewText.prompt (review, pull.description, true), folder (review), review.agent, true,
+                    review.model
                 );
                 review.state = RUNNING;
                 reviews.save ();

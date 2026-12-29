@@ -68,15 +68,37 @@ diff --git a/gone b/gone
         store.set_instructions (GITHUB, "", new Instructions.Level () { text = "Everywhere" });
         store.set_instructions (GITHUB, "octo", new Instructions.Level () { text = "In octo", agent = "codex" });
         store.set_instructions (GITHUB, "octo/repo", new Instructions.Level () { text = "Only here", replace = true });
-        string text, agent;
-        Instructions.inherited (store, GITHUB, "octo/repo", out text, out agent);
+        string text, agent, model;
+        Instructions.inherited (store, GITHUB, "octo/repo", out text, out agent, out model);
         assert_cmpstr (text, CompareOperator.EQ, "Everywhere\n\nIn octo");
         assert_cmpstr (agent, CompareOperator.EQ, "codex");
-        Instructions.inherited (store, GITHUB, "", out text, out agent);
+        Instructions.inherited (store, GITHUB, "", out text, out agent, out model);
         assert_cmpstr (text, CompareOperator.EQ, "");
         assert_cmpstr (Instructions.combine ("Above", " Mine ", false), CompareOperator.EQ, "Above\n\nMine");
         assert_cmpstr (Instructions.combine ("Above", "Mine", true), CompareOperator.EQ, "Mine");
         assert_cmpstr (Instructions.combine ("Above", "", false), CompareOperator.EQ, "Above");
+        folder.remove ();
+    }
+
+    /* A model is kept with the agent it was chosen for, and never goes to another */
+    void a_model_goes_with_its_agent () {
+        var folder = new Test_.Folder ();
+        var store = new Store (folder.file ("following.json"));
+        store.set_instructions (GITHUB, "", new Instructions.Level () { agent = "claude", model = "cloud:opus" });
+        store.set_instructions (GITHUB, "octo", new Instructions.Level () { text = "In octo" });
+        store.set_instructions (GITHUB, "other", new Instructions.Level () { agent = "codex" });
+        var read = new Store (folder.file ("following.json"));
+        string text, agent, model;
+        Instructions.effective (read, GITHUB, "octo/repo", out text, out agent, out model);
+        assert_cmpstr (model, CompareOperator.EQ, "cloud:opus");
+        Instructions.effective (read, GITHUB, "other/repo", out text, out agent, out model);
+        assert_cmpstr (agent, CompareOperator.EQ, "codex");
+        assert_cmpstr (model, CompareOperator.EQ, "");
+
+        var reviews = new Reviews (folder.file ("reviews.json"));
+        reviews.add (new Review () { id = "1", repo = "octo/repo", number = 1, agent = "claude", model = "local:small" });
+        reviews.save ();
+        assert_cmpstr (new Reviews (folder.file ("reviews.json")).find ("1").model, CompareOperator.EQ, "local:small");
         folder.remove ();
     }
 
@@ -89,16 +111,16 @@ diff --git a/gone b/gone
         store.set_instructions (AZURE, "org/project/repo", new Instructions.Level () { text = "For this repo" });
 
         var read = new Store (folder.file ("following.json"));
-        string text, agent;
-        Instructions.effective (read, AZURE, "org/project/repo", out text, out agent);
+        string text, agent, model;
+        Instructions.effective (read, AZURE, "org/project/repo", out text, out agent, out model);
         assert_cmpstr (text, CompareOperator.EQ, "Everywhere\n\nIn the org\n\nFor this repo");
         assert_cmpstr (agent, CompareOperator.EQ, "codex");
 
         read.set_instructions (AZURE, "org", new Instructions.Level () { text = "Only the org’s", replace = true });
-        Instructions.effective (read, AZURE, "org/project/repo", out text, out agent);
+        Instructions.effective (read, AZURE, "org/project/repo", out text, out agent, out model);
         assert_cmpstr (text, CompareOperator.EQ, "Only the org’s\n\nFor this repo");
         // The one for everything is shared by both services, the rest are not
-        Instructions.effective (read, GITHUB, "org/repo", out text, out agent);
+        Instructions.effective (read, GITHUB, "org/repo", out text, out agent, out model);
         assert_cmpstr (text, CompareOperator.EQ, "Everywhere");
         assert_cmpstr (agent, CompareOperator.EQ, "claude");
         folder.remove ();
@@ -270,6 +292,7 @@ diff --git a/gone b/gone
         internal string written = "";
         internal string prompt_seen = "";
         internal string agent_seen = "";
+        internal string model_seen = "";
         internal bool commands_seen = false;
         internal bool folder_had_diff = false;
         internal bool removed = false;
@@ -278,6 +301,7 @@ diff --git a/gone b/gone
                 throws Error {
             prompt_seen = prompt;
             agent_seen = options["agent"].get_string ();
+            model_seen = options.contains ("model") ? options["model"].get_string () : "";
             commands_seen = options["commands"].get_boolean ();
             var path = FileUtils.read_link ("/proc/self/fd/%d".printf (folder.fd));
             folder_had_diff = FileUtils.test (Path.build_filename (path, ".lookout", "pr.diff"), FileTest.EXISTS);
@@ -286,6 +310,17 @@ diff --git a/gone b/gone
                 return Source.REMOVE;
             });
             return "task-1";
+        }
+
+        public struct Model {
+            public string id;
+            public string name;
+            public string group;
+        }
+
+        public void list_models (string agent, out Model[] models, out string preferred) throws Error {
+            models = { Model () { id = "cloud:big", name = "Big", group = "cloud" } };
+            preferred = "cloud:big";
         }
 
         public void status (string task, out string state, out string message) throws Error {
@@ -346,7 +381,8 @@ diff --git a/gone b/gone
 
     private Review carry_out (Reviewer reviewer) {
         var review = new Review () {
-            repo = "octo/repo", number = 1, title = "A change", agent = "codex", instructions = "Look for bugs."
+            repo = "octo/repo", number = 1, title = "A change", agent = "codex", model = "local:small",
+            instructions = "Look for bugs."
         };
         var loop = new MainLoop ();
         var id = reviewer.finished.connect (() => loop.quit ());
@@ -370,6 +406,20 @@ diff --git a/gone b/gone
         assert_cmpstr (review.message, CompareOperator.EQ, "");
         assert_true (review.state == ReviewState.READY);
         assert_cmpstr (service.agent_seen, CompareOperator.EQ, "codex");
+        assert_cmpstr (service.model_seen, CompareOperator.EQ, "local:small");
+        var listed = new MainLoop ();
+        fake_tasks ().models.begin ("codex", (o, r) => {
+            try {
+                string preferred;
+                var models = ((AgentTasks) o).models.end (r, out preferred);
+                assert_cmpstr (preferred, CompareOperator.EQ, "cloud:big");
+                assert_cmpstr (models[0].name, CompareOperator.EQ, "Big");
+            } catch (Error e) {
+                assert_no_error (e);
+            }
+            listed.quit ();
+        });
+        Test_.wait (listed);
         assert_true (service.commands_seen);
         assert_true (service.folder_had_diff);
         assert_true ("Look for bugs." in service.prompt_seen);
@@ -824,6 +874,7 @@ END
         Test.init (ref args);
         Test.add_func ("/review/diff-lines", diff_lines);
         Test.add_func ("/review/reads-what-the-agent-wrote", reads_what_the_agent_wrote);
+        Test.add_func ("/review/a-model-goes-with-its-agent", a_model_goes_with_its_agent);
         Test.add_func ("/review/instructions", instructions_add_and_replace);
         Test.add_func ("/review/inherited", instructions_show_what_is_inherited);
         Test.add_func ("/review/kept", reviews_are_kept);

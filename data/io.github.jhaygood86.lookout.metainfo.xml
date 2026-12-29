@@ -24,6 +24,12 @@
   <url type="bugtracker">https://github.com/jhaygood86/lookout/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.3.0" date="2026-12-28">
+      <description>
+        <p>Choose the model that reviews a pull request: one of the agent's online models, or a model on this computer.
+          The choice can be saved with your review instructions, and needs a current Oculus Desktop.</p>
+      </description>
+    </release>
     <release version="1.2.1" date="2026-12-28">
       <description>
         <p>A pull request you approved with suggestions is also watched for new commits, so you can review it again.</p>

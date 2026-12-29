@@ -19,7 +19,9 @@ organization or repository on GitHub; an organization, project or repository on 
 ## Reviews
 
 On a newer Oculus Desktop, **Review with AI** on a pull request sends it to Claude Code, Codex or Antigravity to review
-in the background. The desktop asks before Lookout may do this.
+in the background. The desktop asks before Lookout may do this. Under the agent you can choose the model: one of the
+agent's online models or, for Claude Code and Codex, a model on this computer. A review with a local model sends
+nothing to the agent's vendor and gets no sign-in in its sandbox.
 
 The agent gets a private copy in a sandbox: your checkout is not written to, and agent instruction files come from the
 branch being merged into, not from the pull request. It may build and test the code, so **the pull request's code runs

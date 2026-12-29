@@ -163,6 +163,8 @@ namespace Lookout {
         public string title { get; set; default = ""; }
         public string url { get; set; default = ""; }
         public string agent { get; set; default = ""; }
+        /* Empty for the one chosen for the agent on this computer */
+        public string model { get; set; default = ""; }
         public string instructions { get; set; default = ""; }
         public ReviewState state { get; set; default = ReviewState.PREPARING; }
         public string message { get; set; default = ""; }
@@ -333,6 +335,7 @@ namespace Lookout {
                         title = Data.text (node, "title"),
                         url = Data.text (node, "url"),
                         agent = Data.text (node, "agent"),
+                        model = Data.text (node, "model"),
                         instructions = Data.text (node, "instructions"),
                         state = ReviewState.from_key (Data.text (node, "state")),
                         message = Data.text (node, "message"),
@@ -408,6 +411,7 @@ namespace Lookout {
                 string[,] texts = {
                     { "id", review.id }, { "service", review.service.to_key () }, { "repo", review.repo },
                     { "title", review.title }, { "url", review.url }, { "agent", review.agent },
+                    { "model", review.model },
                     { "instructions", review.instructions }, { "state", review.state.to_key () },
                     { "message", review.message }, { "task", review.task }, { "head", review.head },
                     { "target", review.target }, { "summary", review.summary }, { "verdict", review.verdict.to_key () },
@@ -480,6 +484,8 @@ namespace Lookout.Instructions {
         public bool replace { get; set; default = false; }
         /* Empty to leave the choice to the levels above */
         public string agent { get; set; default = ""; }
+        /* The model that agent reviews with; only said where the agent is */
+        public string model { get; set; default = ""; }
 
         public bool is_empty () {
             return text.strip () == "" && agent == "" && !replace;
@@ -506,25 +512,30 @@ namespace Lookout.Instructions {
         return mine == "" ? above : above + "\n\n" + mine;
     }
 
-    private void walk (Store store, Service service, string[] levels, out string text, out string agent) {
-        text = agent = "";
+    private void walk (Store store, Service service, string[] levels, out string text, out string agent,
+                       out string model) {
+        text = agent = model = "";
         foreach (unowned var scope in levels) {
             var level = store.instructions (service, scope);
             text = combine (text, level.text, level.replace);
+            // The model goes with the agent, so that it is never asked of another one
             if (level.agent != "") {
                 agent = level.agent;
+                model = level.model;
             }
         }
     }
 
-    public void effective (Store store, Service service, string repo, out string text, out string agent) {
-        walk (store, service, scopes (repo), out text, out agent);
+    public void effective (Store store, Service service, string repo, out string text, out string agent,
+                           out string model) {
+        walk (store, service, scopes (repo), out text, out agent, out model);
     }
 
     /* What @scope is handed by the levels above it, before saying anything of its own */
-    public void inherited (Store store, Service service, string scope, out string text, out string agent) {
+    public void inherited (Store store, Service service, string scope, out string text, out string agent,
+                           out string model) {
         var all = scopes (scope);
-        walk (store, service, all[0:all.length - 1], out text, out agent);
+        walk (store, service, all[0:all.length - 1], out text, out agent, out model);
     }
 }
 

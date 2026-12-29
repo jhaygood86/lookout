@@ -208,14 +208,21 @@ public class Lookout.Application : Gtk.Application {
 
     private void show_send_sheet (Reviewer active, Service service, string repo, int64 number, string url,
                                   Review? before = null) {
-        string above, inherited_agent, everything, preferred;
+        string above, inherited_agent, inherited_model, everything, preferred, preferred_model;
         following.reload ();
-        Instructions.inherited (following, service, repo, out above, out inherited_agent);
-        Instructions.effective (following, service, repo, out everything, out preferred);
+        Instructions.inherited (following, service, repo, out above, out inherited_agent, out inherited_model);
+        Instructions.effective (following, service, repo, out everything, out preferred, out preferred_model);
+        // Reviewing again starts from who did it last time
+        if (before != null && before.agent != "") {
+            preferred = before.agent;
+            preferred_model = before.model;
+        }
         var window = new Gtk.Window () { title = "Lookout", default_width = 460 };
         var what = before == null ? _("Review %s #%lld with AI") : _("Re-Review %s #%lld");
         var sheet = new SendSheet (what.printf (repo, number), repo, agents, preferred, above,
-                                   following.instructions (service, repo), before != null);
+                                   following.instructions (service, repo), before != null, preferred_model);
+        ModelLoader.connect_to (sheet.models, active.tasks);
+        sheet.ask_models ();
         sheet.cancelled.connect (() => window.destroy ());
         sheet.start_requested.connect ((agent, level, save, fresh) => {
             if (save) {
@@ -225,7 +232,7 @@ public class Lookout.Application : Gtk.Application {
             window.destroy ();
             start_review.begin (active, new Review () {
                 service = service, repo = repo, number = number, url = url, title = url,
-                agent = agent, instructions = Instructions.combine (above, level.text, level.replace),
+                agent = agent, model = sheet.models.model, instructions = Instructions.combine (above, level.text, level.replace),
                 previous = before != null ? before.id : "", fresh = fresh
             });
         });
@@ -462,7 +469,7 @@ public class Lookout.Application : Gtk.Application {
         }
         stack.add_titled (review_list, "reviews", _("Reviews"));
         foreach (var page in pages) {
-            page.set_agents (agents);
+            page.set_agents (agents, reviewer.tasks);
         }
     }
 

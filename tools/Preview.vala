@@ -245,6 +245,19 @@ esac
         return window;
     }
 
+    /* Stands in for the agent service's answer; the sheet or the editor asks as it would of the real one */
+    private void offer_models (ModelDrop drop, SendSheet? sheet) {
+        drop.wanted.connect ((agent) => drop.set_models (agent, {
+            new AgentTasks.Model () { id = "cloud:opus", name = "Opus", group = "cloud" },
+            new AgentTasks.Model () { id = "local:small", name = "Qwen4 35B", group = "local" }
+        }, "cloud:opus"));
+        if (sheet != null) {
+            sheet.ask_models ();
+        } else {
+            drop.show_agent ("claude");
+        }
+    }
+
     private Gtk.Window dialog (Gtk.Widget content, int width, int height = -1) {
         var window = new Gtk.Window () { title = "Lookout", default_width = width, default_height = height };
         FlatWindow.cover (window, content);
@@ -297,8 +310,10 @@ esac
                 window = app_window (GITHUB, true);
             } else if (name == "send-sheet") {
                 var level = new Instructions.Level () { text = "Run meson test, and check the font fallbacks." };
-                window = dialog (new SendSheet ("Review octo/pdfkit #212 with AI", "octo/pdfkit", agents (), "",
-                                                "Check error handling and that new behavior has tests.", level), 460);
+                var sheet = new SendSheet ("Review octo/pdfkit #212 with AI", "octo/pdfkit", agents (), "",
+                                           "Check error handling and that new behavior has tests.", level);
+                offer_models (sheet.models, sheet);
+                window = dialog (sheet, 460);
             } else if (name == "review-editor") {
                 var editor = new ReviewEditor (reviews ()[0], "+++ b/src/fonts.c\n@@ -40,1 +88,1 @@\n-a\n+b\n");
                 window = dialog (editor, 640, 720);
@@ -315,8 +330,11 @@ esac
                 window = dialog (editor, 640, 720);
             } else if (name == "instructions") {
                 var level = new Instructions.Level () { text = "Run meson test." };
-                window = dialog (new InstructionsEditor ("octo/pdfkit", "Check error handling and that new behavior has tests.",
-                                                         level, agents ()), 460);
+                level.agent = "claude";
+                var editor = new InstructionsEditor ("octo/pdfkit", "Check error handling and that new behavior has tests.",
+                                                     level, agents ());
+                offer_models (editor.models, null);
+                window = dialog (editor, 460);
             } else {
                 window = new Gtk.Window () { child = child, decorated = false, resizable = false };
             }

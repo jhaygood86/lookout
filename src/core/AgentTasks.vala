@@ -15,6 +15,14 @@ public class Lookout.AgentTasks : Object {
         public bool is_default = false;
     }
 
+    public class Model : Object {
+        /* What run () is given; "" for the one chosen for the agent */
+        public string id = "";
+        public string name = "";
+        /* "cloud", "older" (an earlier version) or "local" */
+        public string group = "";
+    }
+
     public DBusConnection bus { get; construct; }
     public signal void changed (string task, string state, string message);
     private uint subscription = 0;
@@ -64,7 +72,28 @@ public class Lookout.AgentTasks : Object {
         return found;
     }
 
-    public async string run (string title, string prompt, string folder, string agent, bool commands) throws Error {
+    /* What @agent can review with, and the one chosen for it on this computer. Nothing from a service that is too old. */
+    public async Model[] models (string agent, out string preferred) throws Error {
+        preferred = "";
+        Variant reply;
+        try {
+            reply = yield call ("ListModels", new Variant ("(s)", agent), "(a(sss)s)");
+        } catch (DBusError.UNKNOWN_METHOD e) {
+            return {};
+        }
+        var list = reply.get_child_value (0);
+        preferred = reply.get_child_value (1).get_string ();
+        Model[] found = {};
+        for (var i = 0; i < list.n_children (); i++) {
+            var model = new Model ();
+            list.get_child_value (i).get ("(sss)", out model.id, out model.name, out model.group);
+            found += model;
+        }
+        return found;
+    }
+
+    public async string run (string title, string prompt, string folder, string agent, bool commands,
+                             string model = "") throws Error {
         var files = new UnixFDList ();
         var descriptor = Posix.open (folder, Posix.O_RDONLY);
         if (descriptor < 0) {
@@ -75,6 +104,9 @@ public class Lookout.AgentTasks : Object {
         var options = new VariantBuilder (new VariantType ("a{sv}"));
         options.add ("{sv}", "agent", new Variant.string (agent));
         options.add ("{sv}", "commands", new Variant.boolean (commands));
+        if (model != "") {
+            options.add ("{sv}", "model", new Variant.string (model));
+        }
         var reply = yield call ("Run", new Variant ("(ssha{sv})", title, prompt, index, options), "(s)", files);
         return reply.get_child_value (0).get_string ();
     }
