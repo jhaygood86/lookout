@@ -161,7 +161,7 @@ namespace CoreTest {
         assert_true ("Fix it now & then" in prompt);
         assert_false ("‮" in prompt);
         var uri = Agent.uri ("/home/x/a b", "git@github.com:a/b", prompt);
-        assert_true (uri.has_prefix ("oculus-agent://ask?dir=%2Fhome%2Fx%2Fa%20b&repo="));
+        assert_true (uri.has_prefix ("orbylis-agent://ask?dir=%2Fhome%2Fx%2Fa%20b&repo="));
         assert_false ("& then" in uri);
     }
 

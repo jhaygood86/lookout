@@ -5,7 +5,7 @@
 
 /* The app's own command: puts the indicators in the panel and shows the Following window. */
 public class Lookout.Application : Gtk.Application {
-    private const string PANEL = "com.oculusdesktop.wingpanel";
+    private const string PANEL = "org.orbylis.panel";
     private const string GIT = "/app/bin/git";
 
     private Gtk.Window? window = null;
@@ -197,7 +197,7 @@ public class Lookout.Application : Gtk.Application {
         var number = pull_number (url);
         var active = yield reviewing ();
         if (active == null) {
-            show_message (_("Reviews need a newer Oculus Desktop"), _("Update the system, then try again."));
+            show_message (_("Reviews need a newer Orbylis Desktop"), _("Update the system, then try again."));
         } else if (number == 0 || at < 0 || !Checkouts.parse_remote (url.substring (0, at), out service, out repo)) {
             show_message (_("That is not a pull request Lookout can review"), url);
         } else {

@@ -115,7 +115,7 @@ public abstract class Lookout.ServicePage : Gtk.Box {
         });
     }
 
-    /* Shows what needs Oculus Desktop's agent service, once it is known to be there */
+    /* Shows what needs Orbylis Desktop's agent service, once it is known to be there */
     public void set_agents (AgentTasks.Agent[] available, AgentTasks? service_of_tasks = null) {
         tasks = service_of_tasks;
         agents = available;

@@ -6,7 +6,7 @@
 /* Ask Agent: the link that opens the person's coding agent in a checkout, with what they asked about. */
 namespace Lookout.Agent {
     private const int MOST_ITEMS = 10;
-    /* oculus-agent refuses a message of more than 8000 bytes */
+    /* orbylis-agent refuses a message of more than 8000 bytes */
     private const int MOST_BYTES = 7500;
 
     /* The first message. What others wrote is cleaned, capped and fenced off as data. */
@@ -35,7 +35,7 @@ namespace Lookout.Agent {
 
     /* @agent is empty for the person's default agent */
     public string uri (string directory, string remote, string prompt, string agent = "") {
-        var link = "oculus-agent://ask?dir=%s&repo=%s&prompt=%s".printf (
+        var link = "orbylis-agent://ask?dir=%s&repo=%s&prompt=%s".printf (
             Uri.escape_string (directory, null, false), Uri.escape_string (remote, null, false),
             Uri.escape_string (prompt, null, false)
         );

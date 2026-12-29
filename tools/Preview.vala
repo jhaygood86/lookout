@@ -56,7 +56,7 @@ namespace Lookout.Preview {
         if (service == GITHUB) {
             var owners = new FollowGroup () { title = "Accounts and Organizations" };
             owners.rows.add (row ("octo", "octo", true, false));
-            owners.rows.add (row ("oculus-desktop", "oculus-desktop", false, false));
+            owners.rows.add (row ("orbylis-desktop", "orbylis-desktop", false, false));
             groups.add (owners);
             var repos = new FollowGroup () { title = "Recent Repositories" };
             repos.rows.add (row ("a", "octo/pdfkit", true, true, "~/Sources/pdfkit"));
@@ -67,7 +67,7 @@ namespace Lookout.Preview {
             var work = new FollowGroup () { title = "you@contoso.com · Contoso" };
             var org = row ("contoso", "contoso", true, false);
             work.rows.add (org);
-            work.rows.add (row ("p/oculus-desktop-online", "oculus-desktop-online", true, true, "~/Sources/oculus-desktop-online", 1));
+            work.rows.add (row ("p/orbylis-desktop-online", "orbylis-desktop-online", true, true, "~/Sources/orbylis-desktop-online", 1));
             var shared = row ("northwind", "northwind", true, false);
             shared.accounts = { "you@contoso.com", "you@example.com" };
             work.rows.add (shared);
@@ -203,7 +203,7 @@ namespace Lookout.Preview {
             var gh = Path.build_filename (work, "gh");
             FileUtils.set_contents (gh, """#!/bin/sh
 case "$*" in
-  *organizations*) echo '{"data":{"viewer":{"login":"octo","organizations":{"nodes":[{"login":"oculus-desktop"}]},"repositories":{"nodes":[{"nameWithOwner":"octo/pdfkit"},{"nameWithOwner":"octo/vault"},{"nameWithOwner":"octo/reports"}]}}}}' ;;
+  *organizations*) echo '{"data":{"viewer":{"login":"octo","organizations":{"nodes":[{"login":"orbylis-desktop"}]},"repositories":{"nodes":[{"nameWithOwner":"octo/pdfkit"},{"nameWithOwner":"octo/vault"},{"nameWithOwner":"octo/reports"}]}}}}' ;;
 esac
 """);
             FileUtils.chmod (gh, 0755);

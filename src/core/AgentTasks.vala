@@ -3,10 +3,10 @@
  * SPDX-FileCopyrightText: 2026 Justin Haygood
  */
 
-/* Oculus Desktop's agent task service: a prompt and a folder go in, an answer and files come back. */
+/* Orbylis Desktop's agent task service: a prompt and a folder go in, an answer and files come back. */
 public class Lookout.AgentTasks : Object {
-    private const string NAME = "com.oculusdesktop.AgentTasks";
-    private const string OBJECT = "/com/oculusdesktop/AgentTasks";
+    private const string NAME = "org.orbylis.AgentTasks";
+    private const string OBJECT = "/org/orbylis/AgentTasks";
 
     public class Agent : Object {
         public string id = "";

@@ -258,7 +258,7 @@ diff --git a/gone b/gone
             server.new_connection.connect ((connection) => {
                 server_side = connection;
                 try {
-                    connection.register_object ("/com/oculusdesktop/AgentTasks", service);
+                    connection.register_object ("/org/orbylis/AgentTasks", service);
                 } catch (IOError e) {
                     error ("%s", e.message);
                 }
@@ -284,8 +284,8 @@ diff --git a/gone b/gone
         return new AgentTasks (client);
     }
 
-    /* Stands in for Oculus Desktop's agent service */
-    [DBus (name = "com.oculusdesktop.AgentTasks")]
+    /* Stands in for Orbylis Desktop's agent service */
+    [DBus (name = "org.orbylis.AgentTasks")]
     public class Service : Object {
         public signal void changed (string task, string state, string message);
         internal string outcome = "done";

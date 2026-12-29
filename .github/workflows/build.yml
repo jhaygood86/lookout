@@ -11,6 +11,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y flatpak flatpak-builder
-      - run: flatpak remote-add --user --if-not-exists oculus https://flatpakrepo.oculusdesktop.com/oculus.flatpakrepo
+      - run: flatpak remote-add --user --if-not-exists orbylis https://flatpak.orbylis.org/27.0/orbylis.flatpakrepo
       # Builds and runs the tests (run-tests in the manifest)
-      - run: flatpak-builder --user --install-deps-from=oculus --force-clean build-flatpak io.github.jhaygood86.lookout.yml
+      - run: flatpak-builder --user --install-deps-from=orbylis --force-clean build-flatpak io.github.jhaygood86.lookout.yml

@@ -1,4 +1,4 @@
-project('io.github.jhaygood86.lookout', 'vala', 'c', version: '1.3.0', meson_version: '>= 1.0', license: 'GPL-3.0-or-later')
+project('io.github.jhaygood86.lookout', 'vala', 'c', version: '1.4.0', meson_version: '>= 1.0', license: 'GPL-3.0-or-later')
 
 vala_args = ['--target-glib', '2.80']
 add_project_arguments('-DGETTEXT_PACKAGE="@0@"'.format(meson.project_name()), language: 'c')

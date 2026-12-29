@@ -1,6 +1,6 @@
 # Lookout
 
-GitHub and Azure DevOps in the panel of [Oculus Desktop](https://oculusdesktop.com): review requests, failed and
+GitHub and Azure DevOps in the panel of [Orbylis Desktop](https://orbylis.org): review requests, failed and
 running builds, your pull requests, assigned issues and work items, GitHub notifications and contributions.
 
 It is one Flatpak with two sandboxed panel indicators. Not affiliated with or endorsed by GitHub or Microsoft.
@@ -18,7 +18,7 @@ organization or repository on GitHub; an organization, project or repository on 
 
 ## Reviews
 
-On a newer Oculus Desktop, **Review with AI** on a pull request sends it to Claude Code, Codex or Antigravity to review
+On a newer Orbylis Desktop, **Review with AI** on a pull request sends it to Claude Code, Codex or Antigravity to review
 in the background. The desktop asks before Lookout may do this. Under the agent you can choose the model: one of the
 agent's online models or, for Claude Code and Codex, a model on this computer. A review with a local model sends
 nothing to the agent's vendor and gets no sign-in in its sandbox.
@@ -36,7 +36,7 @@ request you can change the repository's instructions for that review alone, or s
 ## What it downloads and reads
 
 - The GitHub CLI from its GitHub releases, checked against their checksums, and the Azure CLI (about 750 MB) from
-  PyPI. Both are kept in Lookout's own data and updated daily. Oculus Desktop does not review these downloads.
+  PyPI. Both are kept in Lookout's own data and updated daily. Orbylis Desktop does not review these downloads.
 - `~/.config/gh` and `~/.azure`, read-only. The Azure sign-in files are copied into Lookout's data, so that renewing a
   token never changes yours.
 - Your keyring, where `gh` keeps its token. The permission this needs also covers other secrets in the keyring.
@@ -47,9 +47,9 @@ request you can change the repository's instructions for that review alone, or s
 flatpak run org.flatpak.Builder --user --install --force-clean build-flatpak io.github.jhaygood86.lookout.yml
 ```
 
-A panel indicator needs a signed app from the Oculus Flatpak remote, or the developer override described in the
-[indicator guide](https://oculusdesktop.com/developers/apps/guides/indicator/). "Check out…" needs `git`, which the
-Oculus remote builds in from the list in `rpm-bundle/`.
+A panel indicator needs a signed app from the Orbylis Flatpak remote, or the developer override described in the
+[indicator guide](https://orbylis.org/developers/apps/guides/indicator/). "Check out…" needs `git`, which the
+Orbylis remote builds in from the list in `rpm-bundle/`.
 
 `meson test` runs the tests. They use stand-ins for `gh`, `az` and both services.
 

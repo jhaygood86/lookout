@@ -5,7 +5,7 @@
 
 /* gh and the Azure CLI, fetched into the app's own data when first needed and kept current. A new copy is put
  * beside the one in use and swapped in only once it works, so a failed update costs nothing. After
- * oculus-marquee's YtDlpManager. */
+ * orbylis-marquee's YtDlpManager. */
 namespace Lookout {
     public errordomain ToolError {
         /* There is no working copy and one could not be fetched */
