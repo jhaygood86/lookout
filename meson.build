@@ -1,4 +1,4 @@
-project('io.github.jhaygood86.lookout', 'vala', 'c', version: '1.4.0', meson_version: '>= 1.0', license: 'GPL-3.0-or-later')
+project('io.github.jhaygood86.lookout', 'vala', 'c', version: '1.4.1', meson_version: '>= 1.0', license: 'GPL-3.0-or-later')
 
 vala_args = ['--target-glib', '2.80']
 add_project_arguments('-DGETTEXT_PACKAGE="@0@"'.format(meson.project_name()), language: 'c')
@@ -7,7 +7,7 @@ glib_dep = dependency('glib-2.0', version: '>= 2.80')
 gio_dep = dependency('gio-2.0')
 gio_unix_dep = dependency('gio-unix-2.0')
 gtk_dep = dependency('gtk4', version: '>= 4.14')
-granite_dep = dependency('granite-7')
+granite_dep = dependency('granite-9')
 source_dep = dependency('gtksourceview-5')
 gnome = import('gnome')
 cc = meson.get_compiler('c')
@@ -35,8 +35,8 @@ ui_sources = files('src/ui/ReviewViews.vala', 'src/ui/Actions.vala', 'src/ui/Fol
 editor_sources = [files('src/ui/ReviewEditor.vala'),
     gnome.compile_resources('styles', 'data/styles.gresource.xml', source_dir: 'data')]
 portal_dep = dependency('libportal')
-wingpanel_dep = dependency('wingpanel-9')
-indicators_dir = get_option('prefix') / get_option('libdir') / 'wingpanel-9'
+wingpanel_dep = dependency('orbylispanel')
+indicators_dir = get_option('prefix') / get_option('libdir') / 'orbylispanel'
 
 # One module per service, each shown by a panel of its own
 foreach service : ['github', 'azure']

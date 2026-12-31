@@ -47,7 +47,7 @@ public class Lookout.PopoverView : Gtk.Box {
             xalign = 0,
             hexpand = true
         };
-        title.add_css_class (Granite.STYLE_CLASS_H4_LABEL);
+        title.add_css_class ("title-4");
 
         var refresh = new Gtk.Button.from_icon_name ("view-refresh-symbolic") {
             tooltip_text = _("Refresh")
@@ -56,7 +56,7 @@ public class Lookout.PopoverView : Gtk.Box {
 
         var following = new Gtk.Button.with_label (_("Following…"));
         following.add_css_class (Granite.STYLE_CLASS_FLAT);
-        following.add_css_class (Granite.STYLE_CLASS_MENUITEM);
+        following.add_css_class ("menuitem");
         ((Gtk.Label) following.child).xalign = 0;
         following.clicked.connect (() => following_requested ());
 
@@ -173,7 +173,7 @@ public class Lookout.PopoverView : Gtk.Box {
             content.append (words);
             var open = new Gtk.Button () { child = content, hexpand = true };
             open.add_css_class (Granite.STYLE_CLASS_FLAT);
-            open.add_css_class (Granite.STYLE_CLASS_MENUITEM);
+            open.add_css_class ("menuitem");
             open.clicked.connect (() => {
                 if (review.state == ReviewState.POSTED) {
                     review_browsed (review);
@@ -263,7 +263,7 @@ public class Lookout.PopoverView : Gtk.Box {
                 margin_start = 6
             };
             more.add_css_class (Granite.STYLE_CLASS_FLAT);
-            more.add_css_class (Granite.STYLE_CLASS_MENUITEM);
+            more.add_css_class ("menuitem");
             var index = (int) section;
             more.clicked.connect (() => {
                 expanded[index] = !expanded[index];
@@ -316,7 +316,7 @@ public class Lookout.PopoverView : Gtk.Box {
             tooltip_text = item.title
         };
         open.add_css_class (Granite.STYLE_CLASS_FLAT);
-        open.add_css_class (Granite.STYLE_CLASS_MENUITEM);
+        open.add_css_class ("menuitem");
         open.clicked.connect (() => open_requested (item));
 
         var box = new Gtk.Box (HORIZONTAL, 0) {
@@ -380,7 +380,7 @@ public class Lookout.PopoverView : Gtk.Box {
         button.update_property (Gtk.AccessibleProperty.LABEL, label, -1);
         button.tooltip_text = label;
         button.add_css_class (Granite.STYLE_CLASS_FLAT);
-        button.add_css_class (Granite.STYLE_CLASS_MENUITEM);
+        button.add_css_class ("menuitem");
         button.clicked.connect (() => pressed ());
         return button;
     }

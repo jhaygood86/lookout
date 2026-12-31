@@ -388,7 +388,7 @@ public class Lookout.Application : Gtk.Application {
             reply.get ("(b)", out running);
             if (!running) {
                 Actions.run ({
-                    PANEL, "--indicator=/app/lib/wingpanel-9/liblookout-%s.so".printf (service.to_key ())
+                    PANEL, "--indicator=/app/lib/orbylispanel/liblookout-%s.so".printf (service.to_key ())
                 });
             }
         } catch (Error e) {

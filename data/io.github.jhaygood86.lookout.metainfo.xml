@@ -24,6 +24,11 @@
   <url type="bugtracker">https://github.com/jhaygood86/lookout/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.4.1" date="2026-12-30">
+      <description>
+        <p>The panel indicators work with the current Orbylis Desktop panel.</p>
+      </description>
+    </release>
     <release version="1.4.0" date="2026-12-29">
       <description>
         <p>Lookout is now for Orbylis Desktop, the new name of Oculus Desktop.</p>
